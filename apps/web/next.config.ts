@@ -1,0 +1,19 @@
+import type { NextConfig } from 'next';
+
+const config: NextConfig = {
+  poweredByHeader: false,
+  serverExternalPackages: ['pdfkit', '@prisma/client', 'prisma'],
+  devIndicators: false,
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'same-origin' },
+        // SAMEORIGIN (not DENY): the demo panel shows customer/waiter/KDS/manager side by side in iframes.
+        { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+      ],
+    }];
+  },
+};
+export default config;

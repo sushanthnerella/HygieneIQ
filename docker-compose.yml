@@ -1,0 +1,27 @@
+# docker compose up --build         -> app + vision + Ollama on one machine
+# Set APP_SECRET and VISION_SHARED_SECRET in .env first (scripts/install-onprem.sh does it for you).
+services:
+  web:
+    build: { context: ., dockerfile: infra/web.Dockerfile }
+    ports: ["3000:3000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: file:/data/app.db
+      DATA_DIR: /data
+      VISION_URL: http://vision:8100
+      OLLAMA_URL: http://ollama:11434
+    volumes: ["./data:/data"]
+    restart: unless-stopped
+  vision:
+    build: { context: ., dockerfile: infra/vision.Dockerfile }
+    env_file: .env
+    environment:
+      WEB_URL: http://web:3000
+      OLLAMA_URL: http://ollama:11434
+    restart: unless-stopped
+  ollama:
+    image: ollama/ollama
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+volumes:
+  ollama:

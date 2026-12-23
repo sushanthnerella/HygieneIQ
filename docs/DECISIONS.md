@@ -82,3 +82,27 @@ Required agent ADRs during the build:
 - **`ADR-102` (Stack, Database & Realtime Choice):** Final monorepo layout, DB engine configuration (SQLite/Postgres), and WebSocket/SSE implementation.
 - **`ADR-103` (Vision Pipeline & Low-Res Table State Tuning):** Frame resolution, polygon cropping, motion threshold, and temporal smoothing parameters chosen.
 - **`ADR-104+`:** Any additional schema, security, UX, or scope decisions taken during `M0`–`M11`.
+
+---
+
+### ADR-102: Stack, Database & Realtime Choice
+- **Timestamp / Milestone:** 2026-12-23 23:10 · M0
+- **Context:** One codebase must run as multi-tenant SaaS and on a single refurbished PC with no internet.
+- **Options Considered:** (a) Next.js + Prisma + SSE as the PRD suggests; (b) separate API server + SPA; Socket.IO vs Server-Sent Events; Redis queue vs in-process worker; Chromium-printed PDFs vs a PDF library.
+- **Decision:**
+  - pnpm workspace with `apps/web` (Next.js 16, React 19, Prisma 6, Tailwind 4) and `services/vision` (Python FastAPI).
+  - All API calls go through one typed route table (`src/server/api`), mounted at `/api/[...path]`. Access roles, body validation, rate limits and the tenant scope are applied there, once.
+  - SQLite by default, one connection, so writes queue rather than fail. Postgres uses the same schema with the provider switched by script.
+  - Server-Sent Events for realtime; the browser re-reads the affected data when an event arrives.
+  - The job worker runs inside the web process.
+  - PDFs use `pdfkit` with a bundled font.
+- **Rationale & Trade-offs:** One process and one file database is the easiest thing to install, back up and restore on a restaurant PC. SSE is plain HTTP, reconnects by itself and only needs to flow one way. Limitation: the event bus and worker are in-process, so the cloud version must run as **one web instance** until a shared bus (for example Postgres LISTEN/NOTIFY) is added. Prisma 6 and TypeScript 5.9 were pinned instead of the newest majors for stability.
+- **Verification:** `tests/unit/kernel.test.ts`; realtime and offline checks in `TC-ORD-02`, `TC-ONP-01`.
+
+### ADR-104: Tenant isolation is enforced by the database client
+- **Timestamp / Milestone:** 2026-12-23 23:10 · M0
+- **Context:** Relying on every query to remember `where outletId` will eventually leak data.
+- **Options Considered:** Manual filters; Postgres row-level security (not available in SQLite); a scoped client.
+- **Decision:** `scopedDb(outletId)` wraps Prisma and adds `outletId` to every filter and every insert. Route handlers only receive the scoped client.
+- **Rationale & Trade-offs:** Works the same on SQLite and Postgres. Handlers must still look up IDs that arrive in a request before linking to them; the scoped lookup returns 404 for another tenant's ID.
+- **Verification:** `TC-PLT-01`.

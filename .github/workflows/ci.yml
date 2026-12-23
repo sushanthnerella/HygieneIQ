@@ -1,0 +1,33 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: file:/tmp/ci.db
+      APP_SECRET: ci-secret-ci-secret-ci-secret-ci
+      AI_PROVIDER: fallback
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web db:generate && pnpm db:migrate
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: cd apps/web && npx playwright install --with-deps chromium
+      - run: pnpm test:e2e
+  vision:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r services/vision/requirements-dev.txt
+      - run: cd services/vision && ruff check . && python -m pytest -q

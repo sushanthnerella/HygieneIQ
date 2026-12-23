@@ -1,0 +1,27 @@
+{
+  "name": "hygieneiq",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "demo": "bash scripts/demo.sh",
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm --filter web build",
+    "start": "pnpm --filter web start",
+    "lint": "pnpm --filter web lint",
+    "typecheck": "pnpm --filter web typecheck",
+    "test": "pnpm --filter web test",
+    "test:vision": "bash scripts/test-vision.sh",
+    "test:e2e": "pnpm --filter web test:e2e",
+    "db:migrate": "pnpm --filter web db:migrate",
+    "db:seed": "pnpm --filter web db:seed"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma",
+      "sharp"
+    ]
+  }
+}

@@ -1,0 +1,1054 @@
+// HygieneIQ Restaurant OS. Money is integer paise; quantities are floats in the ingredient's base unit.
+// Every operational row carries outletId; src/server/db.ts injects it on every query (tenant isolation).
+// Enum-like columns are strings because SQLite has no enums; the allowed values live in zod schemas.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Tenancy ----------
+model Organisation {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  outlets   Outlet[]
+}
+
+model Outlet {
+  id              String       @id @default(cuid())
+  organisationId  String
+  organisation    Organisation @relation(fields: [organisationId], references: [id])
+  name            String
+  address         String       @default("")
+  city            String       @default("")
+  state           String       @default("")
+  stateCode       String       @default("")
+  phone           String       @default("")
+  gstin           String       @default("")
+  fssaiNo         String       @default("")
+  timezone        String       @default("Asia/Kolkata")
+  upiVpa          String       @default("")
+  googleReviewUrl String       @default("")
+  isDemo          Boolean      @default(false)
+  setupComplete   Boolean      @default(false)
+  clockOffsetMs   Float        @default(0)
+  qrSecret        String
+  settings        Json
+  features        Json
+  createdAt       DateTime     @default(now())
+  memberships     Membership[]
+}
+
+model User {
+  id              String       @id @default(cuid())
+  name            String
+  phone           String?      @unique
+  email           String?      @unique
+  passwordHash    String?
+  isPlatformAdmin Boolean      @default(false)
+  locale          String       @default("en")
+  createdAt       DateTime     @default(now())
+  memberships     Membership[]
+  sessions        AuthSession[]
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  outletId  String
+  outlet    Outlet   @relation(fields: [outletId], references: [id])
+  role      String
+  pinHash   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, outletId])
+  @@index([outletId])
+}
+
+model AuthSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  outletId  String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model OtpChallenge {
+  id        String   @id @default(cuid())
+  phone     String
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  outletId  String
+  actorId   String?
+  actorName String
+  action    String
+  entity    String
+  entityId  String
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now())
+
+  @@index([outletId, createdAt])
+}
+
+model FileAsset {
+  id        String    @id @default(cuid())
+  outletId  String
+  kind      String
+  path      String
+  mime      String
+  size      Int
+  sha256    String
+  sensitive Boolean   @default(false)
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([outletId, kind])
+}
+
+model JobRun {
+  id        String   @id @default(cuid())
+  outletId  String
+  name      String
+  key       String
+  createdAt DateTime @default(now())
+
+  @@unique([outletId, name, key])
+}
+
+// ---------- Floor ----------
+model Area {
+  id       String        @id @default(cuid())
+  outletId String
+  name     String
+  sort     Int           @default(0)
+  tables   DiningTable[]
+
+  @@index([outletId])
+}
+
+model DiningTable {
+  id           String         @id @default(cuid())
+  outletId     String
+  areaId       String
+  area         Area           @relation(fields: [areaId], references: [id])
+  number       Int
+  seats        Int            @default(4)
+  tokenVersion Int            @default(1)
+  active       Boolean        @default(true)
+  state        String         @default("vacant_clean")
+  stateSince   DateTime       @default(now())
+  stateSource  String         @default("system")
+  sessions     TableSession[]
+
+  @@unique([outletId, number])
+}
+
+model TableStateChange {
+  id         String   @id @default(cuid())
+  outletId   String
+  tableId    String
+  fromState  String
+  toState    String
+  source     String
+  confidence Float?
+  isOverride Boolean  @default(false)
+  aiState    String?
+  actorId    String?
+  createdAt  DateTime
+
+  @@index([outletId, tableId, createdAt])
+}
+
+model TableSession {
+  id            String       @id @default(cuid())
+  outletId      String
+  tableId       String?
+  table         DiningTable? @relation(fields: [tableId], references: [id])
+  type          String       @default("dine_in")
+  label         String       @default("")
+  token         String       @unique
+  status        String       @default("open")
+  covers        Int          @default(2)
+  waiterStaffId String?
+  customerId    String?
+  customer      Customer?    @relation(fields: [customerId], references: [id])
+  couponId      String?
+  cart          Json
+  openedAt      DateTime
+  closedAt      DateTime?
+  orders        Order[]
+  bills         Bill[]
+
+  @@index([outletId, status])
+  @@index([tableId, status])
+}
+
+// ---------- Menu ----------
+model Category {
+  id       String     @id @default(cuid())
+  outletId String
+  name     String
+  nameHi   String     @default("")
+  nameTe   String     @default("")
+  sort     Int        @default(0)
+  items    MenuItem[]
+
+  @@index([outletId])
+}
+
+model MenuItem {
+  id           String       @id @default(cuid())
+  outletId     String
+  categoryId   String
+  category     Category     @relation(fields: [categoryId], references: [id])
+  name         String
+  nameHi       String       @default("")
+  nameTe       String       @default("")
+  descEn       String       @default("")
+  descHi       String       @default("")
+  descTe       String       @default("")
+  pricePaise   Int
+  gstBp        Int          @default(500)
+  hsn          String       @default("996331")
+  diet         String       @default("veg")
+  allergens    Json
+  tags         Json
+  menuPeriods  Json
+  spiceLevel   Int          @default(0)
+  photoFileId  String?
+  art          String       @default("bowl")
+  available    Boolean      @default(true)
+  archived     Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  variants     Variant[]
+  addOns       AddOn[]
+  recipe       RecipeLine[]
+
+  @@index([outletId, categoryId])
+}
+
+model Variant {
+  id         String   @id @default(cuid())
+  outletId   String
+  itemId     String
+  item       MenuItem @relation(fields: [itemId], references: [id])
+  name       String
+  pricePaise Int
+  recipeMult Float    @default(1)
+  sort       Int      @default(0)
+
+  @@index([itemId])
+}
+
+model AddOn {
+  id         String   @id @default(cuid())
+  outletId   String
+  itemId     String
+  item       MenuItem @relation(fields: [itemId], references: [id])
+  name       String
+  pricePaise Int
+
+  @@index([itemId])
+}
+
+model RecipeLine {
+  id           String     @id @default(cuid())
+  outletId     String
+  itemId       String
+  item         MenuItem   @relation(fields: [itemId], references: [id])
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  qty          Float
+
+  @@unique([itemId, ingredientId])
+}
+
+// ---------- Orders ----------
+model Order {
+  id                 String       @id @default(cuid())
+  outletId           String
+  sessionId          String
+  session            TableSession @relation(fields: [sessionId], references: [id])
+  source             String
+  status             String
+  note               String       @default("")
+  idempotencyKey     String?
+  placedAt           DateTime
+  confirmedAt        DateTime?
+  confirmedByStaffId String?
+  items              OrderItem[]
+  ticket             Ticket?
+
+  @@unique([outletId, idempotencyKey])
+  @@index([outletId, placedAt])
+  @@index([sessionId])
+}
+
+model OrderItem {
+  id             String   @id @default(cuid())
+  outletId       String
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id])
+  menuItemId     String
+  name           String
+  variantId      String?
+  variantName    String   @default("")
+  addOns         Json
+  qty            Int
+  unitPricePaise Int
+  gstBp          Int
+  hsn            String
+  notes          String   @default("")
+  status         String   @default("active")
+  voidReason     String   @default("")
+  createdAt      DateTime
+
+  @@index([outletId, createdAt])
+  @@index([orderId])
+  @@index([menuItemId])
+}
+
+model Ticket {
+  id          String    @id @default(cuid())
+  outletId    String
+  orderId     String    @unique
+  order       Order     @relation(fields: [orderId], references: [id])
+  number      Int
+  dayKey      String
+  status      String    @default("NEW")
+  createdAt   DateTime
+  preparingAt DateTime?
+  readyAt     DateTime?
+  servedAt    DateTime?
+
+  @@unique([outletId, dayKey, number])
+  @@index([outletId, status])
+}
+
+model Alert {
+  id            String    @id @default(cuid())
+  outletId      String
+  kind          String
+  title         String
+  body          String    @default("")
+  tableId       String?
+  sessionId     String?
+  orderId       String?
+  targetStaffId String?
+  targetRole    String?
+  priority      String    @default("normal")
+  ringing       Boolean   @default(false)
+  status        String    @default("open")
+  level         Int       @default(0)
+  triedStaffIds Json
+  dueAt         DateTime?
+  ackAt         DateTime?
+  ackByStaffId  String?
+  createdAt     DateTime
+
+  @@index([outletId, status])
+}
+
+model Counter {
+  id       String @id @default(cuid())
+  outletId String
+  key      String
+  value    Int    @default(0)
+
+  @@unique([outletId, key])
+}
+
+// ---------- Billing ----------
+model Bill {
+  id                 String       @id @default(cuid())
+  outletId           String
+  sessionId          String
+  session            TableSession @relation(fields: [sessionId], references: [id])
+  status             String       @default("ISSUED")
+  invoiceNo          String
+  fy                 String
+  seq                Int
+  subtotalPaise      Int
+  discountPaise      Int          @default(0)
+  discountReason     String       @default("")
+  couponId           String?
+  serviceChargePaise Int          @default(0)
+  taxablePaise       Int
+  cgstPaise          Int
+  sgstPaise          Int
+  roundOffPaise      Int
+  totalPaise         Int
+  taxBreakup         Json
+  issuedAt           DateTime
+  paidAt             DateTime?
+  cancelledAt        DateTime?
+  cancelReason       String       @default("")
+  reprints           Int          @default(0)
+  lines              BillLine[]
+  payments           Payment[]
+  refunds            Refund[]
+
+  @@unique([outletId, fy, seq])
+  @@index([outletId, paidAt])
+}
+
+model BillLine {
+  id             String @id @default(cuid())
+  outletId       String
+  billId         String
+  bill           Bill   @relation(fields: [billId], references: [id])
+  menuItemId     String
+  name           String
+  hsn            String
+  qty            Int
+  unitPricePaise Int
+  amountPaise    Int
+  gstBp          Int
+
+  @@index([billId])
+}
+
+model Payment {
+  id          String    @id @default(cuid())
+  outletId    String
+  billId      String
+  bill        Bill      @relation(fields: [billId], references: [id])
+  method      String
+  status      String    @default("PENDING")
+  amountPaise Int
+  label       String    @default("")
+  provider    String    @default("mock")
+  providerRef String?
+  payUrl      String    @default("")
+  token       String    @unique
+  createdAt   DateTime
+  paidAt      DateTime?
+
+  @@index([billId])
+}
+
+model Refund {
+  id          String   @id @default(cuid())
+  outletId    String
+  billId      String
+  bill        Bill     @relation(fields: [billId], references: [id])
+  amountPaise Int
+  method      String
+  reason      String
+  actorId     String?
+  createdAt   DateTime
+
+  @@index([outletId, createdAt])
+}
+
+model DailyClosing {
+  id                String   @id @default(cuid())
+  outletId          String
+  dayKey            String
+  openingCashPaise  Int
+  countedCashPaise  Int
+  expectedCashPaise Int
+  differencePaise   Int
+  summary           Json
+  closedById        String?
+  createdAt         DateTime
+
+  @@unique([outletId, dayKey])
+}
+
+// ---------- Customers, feedback, messaging ----------
+model Customer {
+  id                   String         @id @default(cuid())
+  outletId             String
+  phone                String
+  name                 String         @default("")
+  birthday             String         @default("")
+  consentTransactional Boolean        @default(false)
+  consentMarketing     Boolean        @default(false)
+  consentAt            DateTime?
+  optedOutAt           DateTime?
+  lastVisitAt          DateTime?
+  visits               Int            @default(0)
+  createdAt            DateTime       @default(now())
+  sessions             TableSession[]
+
+  @@unique([outletId, phone])
+}
+
+model Feedback {
+  id            String       @id @default(cuid())
+  outletId      String
+  billId        String       @unique
+  token         String       @unique
+  customerId    String?
+  overall       Int?
+  staffRating   Int?
+  cleanliness   Int?
+  comment       String       @default("")
+  sentiment     String       @default("")
+  topics        Json
+  submittedAt   DateTime?
+  createdAt     DateTime
+  ratings       ItemRating[]
+
+  @@index([outletId, submittedAt])
+}
+
+model ItemRating {
+  id         String   @id @default(cuid())
+  outletId   String
+  feedbackId String
+  feedback   Feedback @relation(fields: [feedbackId], references: [id])
+  menuItemId String
+  name       String
+  rating     Int?
+
+  @@index([outletId, menuItemId])
+}
+
+model MessageTemplate {
+  id           String @id @default(cuid())
+  outletId     String
+  type         String
+  lang         String
+  body         String
+  waTemplateId String @default("")
+
+  @@unique([outletId, type, lang])
+}
+
+model Message {
+  id            String    @id @default(cuid())
+  outletId      String
+  channel       String
+  type          String
+  category      String    @default("transactional")
+  recipient     String
+  recipientName String    @default("")
+  lang          String    @default("en")
+  template      String    @default("")
+  body          String
+  link          String    @default("")
+  payload       Json
+  status        String    @default("queued")
+  provider      String    @default("mock")
+  providerRef   String    @default("")
+  error         String    @default("")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime?
+  sentAt        DateTime?
+  createdAt     DateTime
+
+  @@index([outletId, createdAt])
+  @@index([status, nextAttemptAt])
+}
+
+// ---------- Inventory ----------
+model Ingredient {
+  id           String          @id @default(cuid())
+  outletId     String
+  name         String
+  unit         String
+  reorderLevel Float           @default(0)
+  costPaise    Float           @default(0)
+  archived     Boolean         @default(false)
+  batches      StockBatch[]
+  recipeLines  RecipeLine[]
+  movements    StockMovement[]
+
+  @@unique([outletId, name])
+}
+
+model StockBatch {
+  id           String     @id @default(cuid())
+  outletId     String
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  batchNo      String     @default("")
+  qtyIn        Float
+  qtyLeft      Float
+  costPaise    Float      @default(0)
+  expiresOn    String?
+  supplier     String     @default("")
+  labelFileId  String?
+  receivedAt   DateTime
+
+  @@index([outletId, ingredientId])
+  @@index([outletId, expiresOn])
+}
+
+model StockMovement {
+  id           String     @id @default(cuid())
+  outletId     String
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  batchId      String?
+  type         String
+  qty          Float
+  reason       String     @default("")
+  costPaise    Float      @default(0)
+  orderId      String?
+  actorId      String?
+  createdAt    DateTime
+
+  @@index([outletId, createdAt])
+}
+
+// ---------- Staff ----------
+model Staff {
+  id            String              @id @default(cuid())
+  outletId      String
+  userId        String?
+  name          String
+  role          String
+  phone         String
+  joiningDate   String              @default("")
+  salaryType    String              @default("monthly")
+  salaryPaise   Int                 @default(0)
+  allowancePaise Int                @default(0)
+  bankEnc       String              @default("")
+  isFoodHandler Boolean             @default(false)
+  active        Boolean             @default(true)
+  createdAt     DateTime            @default(now())
+  sections      SectionAssignment[]
+  shifts        ShiftAssignment[]
+  attendance    Attendance[]
+  leaves        LeaveRequest[]
+  advances      Advance[]
+  payslips      Payslip[]
+
+  @@unique([outletId, userId])
+  @@index([outletId])
+}
+
+model Shift {
+  id          String            @id @default(cuid())
+  outletId    String
+  name        String
+  startMin    Int
+  endMin      Int
+  assignments ShiftAssignment[]
+
+  @@index([outletId])
+}
+
+model ShiftAssignment {
+  id       String @id @default(cuid())
+  outletId String
+  staffId  String
+  staff    Staff  @relation(fields: [staffId], references: [id])
+  shiftId  String
+  shift    Shift  @relation(fields: [shiftId], references: [id])
+  dayKey   String
+
+  @@unique([staffId, shiftId, dayKey])
+  @@index([outletId, dayKey])
+}
+
+model SectionAssignment {
+  id       String @id @default(cuid())
+  outletId String
+  staffId  String
+  staff    Staff  @relation(fields: [staffId], references: [id])
+  tableId  String
+
+  @@unique([staffId, tableId])
+  @@index([outletId, tableId])
+}
+
+model Attendance {
+  id          String    @id @default(cuid())
+  outletId    String
+  staffId     String
+  staff       Staff     @relation(fields: [staffId], references: [id])
+  dayKey      String
+  status      String    @default("present")
+  checkInAt   DateTime?
+  checkOutAt  DateTime?
+  overtimeMin Int       @default(0)
+  source      String    @default("self")
+
+  @@unique([staffId, dayKey])
+  @@index([outletId, dayKey])
+}
+
+model LeaveType {
+  id         String         @id @default(cuid())
+  outletId   String
+  name       String
+  paid       Boolean        @default(true)
+  annualDays Float          @default(12)
+  requests   LeaveRequest[]
+
+  @@unique([outletId, name])
+}
+
+model LeaveRequest {
+  id          String    @id @default(cuid())
+  outletId    String
+  staffId     String
+  staff       Staff     @relation(fields: [staffId], references: [id])
+  leaveTypeId String
+  leaveType   LeaveType @relation(fields: [leaveTypeId], references: [id])
+  fromDay     String
+  toDay       String
+  days        Float
+  reason      String    @default("")
+  status      String    @default("pending")
+  decidedById String?
+  createdAt   DateTime
+
+  @@index([outletId, status])
+}
+
+model Advance {
+  id           String   @id @default(cuid())
+  outletId     String
+  staffId      String
+  staff        Staff    @relation(fields: [staffId], references: [id])
+  amountPaise  Int
+  note         String   @default("")
+  dayKey       String
+  payrollRunId String?
+  createdAt    DateTime
+
+  @@index([outletId])
+}
+
+model PayrollRun {
+  id        String    @id @default(cuid())
+  outletId  String
+  month     String
+  status    String    @default("draft")
+  createdAt DateTime
+  finalAt   DateTime?
+  payslips  Payslip[]
+
+  @@unique([outletId, month])
+}
+
+model Payslip {
+  id           String     @id @default(cuid())
+  outletId     String
+  runId        String
+  run          PayrollRun @relation(fields: [runId], references: [id])
+  staffId      String
+  staff        Staff      @relation(fields: [staffId], references: [id])
+  breakdown    Json
+  netPaise     Int
+  fileId       String?
+
+  @@unique([runId, staffId])
+}
+
+// ---------- Compliance ----------
+model Obligation {
+  id            String  @id @default(cuid())
+  outletId      String
+  code          String
+  name          String
+  docType       String
+  frequencyDays Int
+  templateVer   String
+  nextDueOn     String?
+  lastDoneOn    String?
+  active        Boolean @default(true)
+
+  @@unique([outletId, code])
+}
+
+model ComplianceDocument {
+  id        String   @id @default(cuid())
+  outletId  String
+  type      String
+  title     String
+  number    String   @default("")
+  issuer    String   @default("")
+  issuedOn  String?
+  expiresOn String?
+  staffId   String?
+  fileId    String?
+  replaced  Boolean  @default(false)
+  createdAt DateTime
+
+  @@index([outletId, type])
+}
+
+model ChecklistTemplate {
+  id       String         @id @default(cuid())
+  outletId String
+  name     String
+  cadence  String         @default("daily")
+  weekday  Int?
+  dueMin   Int
+  graceMin Int            @default(60)
+  items    Json
+  active   Boolean        @default(true)
+  runs     ChecklistRun[]
+
+  @@index([outletId])
+}
+
+model ChecklistRun {
+  id          String            @id @default(cuid())
+  outletId    String
+  templateId  String
+  template    ChecklistTemplate @relation(fields: [templateId], references: [id])
+  dayKey      String
+  answers     Json
+  clientTime  String            @default("")
+  submittedAt DateTime
+  late        Boolean
+  failed      Int               @default(0)
+  staffName   String            @default("")
+  staffId     String?
+
+  @@unique([templateId, dayKey])
+  @@index([outletId, dayKey])
+}
+
+model Task {
+  id         String    @id @default(cuid())
+  outletId   String
+  title      String
+  detail     String    @default("")
+  source     String
+  sourceId   String    @default("")
+  severity   String    @default("medium")
+  status     String    @default("open")
+  dueAt      DateTime?
+  assigneeId String?
+  resolution String    @default("")
+  fileId     String?
+  createdAt  DateTime
+  resolvedAt DateTime?
+
+  @@index([outletId, status])
+}
+
+model ImprovementNotice {
+  id        String   @id @default(cuid())
+  outletId  String
+  refNo     String
+  authority String   @default("")
+  issuedOn  String
+  deadline  String
+  items     Json
+  status    String   @default("open")
+  createdAt DateTime
+
+  @@index([outletId])
+}
+
+model ReadinessSnapshot {
+  id        String   @id @default(cuid())
+  outletId  String
+  dayKey    String
+  score     Int
+  breakdown Json
+  createdAt DateTime
+
+  @@unique([outletId, dayKey])
+}
+
+// ---------- Cameras ----------
+model Camera {
+  id              String       @id @default(cuid())
+  outletId        String
+  name            String
+  role            String
+  sourceType      String
+  sourceEnc       String
+  fps             Float        @default(1)
+  width           Int          @default(0)
+  height          Int          @default(0)
+  enabled         Boolean      @default(true)
+  detections      Json
+  suitability     Json?
+  health          String       @default("unknown")
+  lastSeenAt      DateTime?
+  snapshotFileId  String?
+  createdAt       DateTime     @default(now())
+  zones           CameraZone[]
+
+  @@index([outletId])
+}
+
+model CameraZone {
+  id       String  @id @default(cuid())
+  outletId String
+  cameraId String
+  camera   Camera  @relation(fields: [cameraId], references: [id])
+  kind     String  @default("table")
+  label    String  @default("")
+  tableId  String?
+  polygon  Json
+
+  @@index([cameraId])
+}
+
+model CameraHealthIncident {
+  id        String    @id @default(cuid())
+  outletId  String
+  cameraId  String
+  kind      String
+  detail    String    @default("")
+  startedAt DateTime
+  endedAt   DateTime?
+
+  @@index([outletId, cameraId])
+}
+
+model VisionEvent {
+  id             String    @id @default(cuid())
+  outletId       String
+  cameraId       String
+  type           String
+  label          String
+  zone           String    @default("")
+  confidence     Float
+  model          String    @default("")
+  experimental   Boolean   @default(false)
+  evidenceFileId String?
+  status         String    @default("needs_review")
+  reviewNote     String    @default("")
+  reviewedBy     String    @default("")
+  reviewedAt     DateTime?
+  createdAt      DateTime
+
+  @@index([outletId, status])
+}
+
+// ---------- AI ----------
+model Forecast {
+  id        String   @id @default(cuid())
+  outletId  String
+  dayKey    String
+  hour      Int
+  orders    Float
+  covers    Float
+  createdAt DateTime
+
+  @@unique([outletId, dayKey, hour])
+}
+
+model ForecastAccuracy {
+  id        String   @id @default(cuid())
+  outletId  String
+  dayKey    String
+  mape      Float
+  detail    Json
+  createdAt DateTime
+
+  @@unique([outletId, dayKey])
+}
+
+model SpecialDay {
+  id         String @id @default(cuid())
+  outletId   String
+  dayKey     String
+  name       String
+  multiplier Float  @default(1)
+
+  @@unique([outletId, dayKey])
+}
+
+model AiRun {
+  id           String   @id @default(cuid())
+  outletId     String
+  task         String
+  provider     String
+  model        String
+  latencyMs    Int
+  fallbackUsed Boolean
+  error        String   @default("")
+  createdAt    DateTime @default(now())
+
+  @@index([outletId, createdAt])
+}
+
+// ---------- Marketing ----------
+model Coupon {
+  id             String             @id @default(cuid())
+  outletId       String
+  code           String
+  kind           String
+  value          Int
+  minBillPaise   Int                @default(0)
+  maxRedemptions Int?
+  validFrom      String?
+  validTo        String?
+  active         Boolean            @default(true)
+  campaignId     String?
+  redemptions    CouponRedemption[]
+
+  @@unique([outletId, code])
+}
+
+model CouponRedemption {
+  id            String   @id @default(cuid())
+  outletId      String
+  couponId      String
+  coupon        Coupon   @relation(fields: [couponId], references: [id])
+  billId        String   @unique
+  discountPaise Int
+  revenuePaise  Int
+  createdAt     DateTime
+
+  @@index([outletId])
+}
+
+model Campaign {
+  id        String   @id @default(cuid())
+  outletId  String
+  name      String
+  kind      String
+  message   String
+  status    String   @default("draft")
+  audience  Int      @default(0)
+  sent      Int      @default(0)
+  skipped   Int      @default(0)
+  createdAt DateTime
+  sentAt    DateTime?
+
+  @@index([outletId])
+}
+
+model InstagramPost {
+  id          String    @id @default(cuid())
+  outletId    String
+  title       String
+  menuItemId  String?
+  lang        String    @default("en")
+  caption     String
+  hashtags    Json
+  couponId    String?
+  campaignId  String?
+  status      String    @default("draft")
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  provider    String    @default("mock")
+  externalId  String    @default("")
+  error       String    @default("")
+  createdAt   DateTime
+
+  @@index([outletId, status])
+}
