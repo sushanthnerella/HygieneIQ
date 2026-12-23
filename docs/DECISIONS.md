@@ -128,3 +128,20 @@ Required agent ADRs during the build:
 - **Decision:** Dishes without a photo get a small drawing by dish type. The Anek font family (Latin, Devanagari, Telugu; OFL licence) is served by the app itself. PDFs use DejaVu Sans and are in English.
 - **Rationale & Trade-offs:** No internet requests from the customer page, so it is light and works offline. Hindi and Telugu PDFs would need another font and shaping work.
 - **Verification:** `TC-QR-01` (menu visible in under 2.5 s).
+
+### ADR-108: Bills, invoice numbers and payments
+- **Timestamp / Milestone:** 2026-12-23 23:55 · M3
+- **Context:** Invoice numbers must be sequential and never reused, but guests keep ordering after asking for the bill.
+- **Decision:**
+  - A number (`2026-27/00001`) is given when the bill is made, inside the same database transaction. If the order changes before payment, that invoice is cancelled and kept, and the next bill gets the next number. A bill with a part payment cannot change.
+  - Tax is computed per GST rate, half CGST and half SGST; the discount and service charge are spread across rates; the total is rounded to the rupee with a round-off line.
+  - Refunds are for the whole bill and appear as negative rows in the GST summary on the day of the refund.
+  - Payments go through an adapter. The default is the mock UPI screen. A Razorpay adapter is included and marks a bill paid only from a signed webhook with the right amount.
+- **Rationale & Trade-offs:** Cancelled invoices are visible gaps in *paid* bills but not in the ledger, which is what auditors expect. **The Razorpay and WhatsApp adapters have been tested only against local stand-in servers, not the live services.** Your CA must confirm rates and invoice format.
+- **Verification:** `TC-BILL-01` to `TC-BILL-04`.
+
+### ADR-109: Feedback is labelled twice
+- **Timestamp / Milestone:** 2026-12-23 23:58 · M3
+- **Decision:** A word list (English, Hindi, Telugu) labels each comment at once, so a hygiene complaint alerts the manager without waiting for a model. If Ollama is running, it refines the labels in the background.
+- **Rationale & Trade-offs:** Alerts do not depend on a slow CPU model.
+- **Verification:** `TC-FB-02`.

@@ -1,5 +1,6 @@
 'use client';
 import { use, useEffect, useRef, useState } from 'react';
+import { DinerBill } from '@/components/order/bill';
 import { DishBrowser, DishSheet, Stepper, type Cat, type Dish, type PickedLine } from '@/components/order/dish-picker';
 import { Badge, Button, Check, ErrorNote, Input, Loading, Modal, formData, useAction, type Tone } from '@/components/ui';
 import { api, setTableSession, useApi, HttpError } from '@/lib/client';
@@ -54,7 +55,7 @@ function Table({ rescan }: { rescan(): void }) {
         </div>
       </header>
       {s.session.status === 'closed' ? (
-        <div className="p-8 text-center"><h2 className="text-xl font-bold">{t('This bill is closed')}</h2><p className="mt-2 text-muted">{t('Thank you for eating with us. To order again, start a new order for this table.')}</p><Button className="mt-5" onClick={rescan}>{t('Start a new order')}</Button></div>
+        <div className="p-8 text-center"><h2 className="text-xl font-bold">{t('This bill is closed')}</h2><p className="mt-2 text-muted">{t('Thank you for eating with us. To order again, start a new order for this table.')}</p><div className="mt-5 text-left"><DinerBill /></div><Button className="mt-5" tone="plain" onClick={rescan}>{t('Start a new order')}</Button></div>
       ) : (
         <main className="px-4">
           <div role="tablist" className="my-3 grid grid-cols-2 rounded-lg border border-line bg-white p-1">
@@ -65,7 +66,7 @@ function Table({ rescan }: { rescan(): void }) {
               {!s.orders.length && <p className="p-8 text-center text-muted">{t('Nothing ordered yet. Pick something from the menu.')}</p>}
               <ul className="space-y-3">{[...s.orders].reverse().map((o) => <Tracker key={o.id} o={o} />)}</ul>
               {s.orders.length > 0 && <p className="flex justify-between text-lg font-semibold"><span>{t('Total so far, before tax')}</span><span className="num">{formatPaise(s.runningTotalPaise)}</span></p>}
-              <Contact s={s} reload={q.reload} />
+              {s.orders.some((o) => o.status === 'served') || s.bill ? <DinerBill /> : <Contact s={s} reload={q.reload} />}
             </div>
           )}
         </main>

@@ -25,3 +25,9 @@ Every step taken during the autonomous build, in order, for review. Decisions an
 2. Added the background worker (escalation every second, housekeeping every 15 seconds).
 3. Built the customer page, waiter app, kitchen display and table map.
 4. Wrote the first Playwright test with three separate devices. It passed, and the screens were checked by eye on phone and desktop sizes.
+
+## M3: Billing, payments, feedback
+
+1. Wrote `TC-BILL-01..04`, `TC-FB-01..03`, `TC-MSG-01..02` and the bill maths tests first.
+2. Built bills, discounts with approval, splits, mock UPI, cash and card, refunds, daily closing, GST summary (CSV and PDF), feedback and the Razorpay and WhatsApp adapters.
+3. Playwright now covers bill, WhatsApp copy, failed and successful UPI, dish ratings and cash. Each spec file runs on its own server and database so they can run side by side.

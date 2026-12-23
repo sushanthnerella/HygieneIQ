@@ -110,3 +110,12 @@ export async function dine(t: Tenant, w: Client, tableNumber: number, lines: Lin
   await w.post(`/tickets/${c.body.ticketId}/status`, { status: 'SERVED' });
   return d;
 }
+/** Dine, bill and pay in cash. */
+export async function dineAndPay(t: Tenant, w: Client, n: number, lines: Line[], method: 'cash' | 'card' = 'cash') {
+  const d = await dine(t, w, n, lines);
+  const b = await w.post(`/sessions/${d.sessionId}/bill`);
+  if (b.status !== 200) throw new Error(JSON.stringify(b.body));
+  const p = await w.post(`/bills/${b.body.id}/pay`, { method });
+  if (p.status !== 200) throw new Error(JSON.stringify(p.body));
+  return { d, bill: b.body };
+}

@@ -5,6 +5,7 @@ import { api, fileUrl, useApi } from '@/lib/client';
 import { useT } from '@/lib/i18n';
 import { useMe } from '@/lib/me';
 import { formatPaise } from '@/lib/money';
+import { BillPanel } from './bill';
 import { DishBrowser, DishSheet, Stepper, type Cat, type Dish, type PickedLine } from './dish-picker';
 
 interface Item { id: string; menuItemId: string; variantId: string | null; name: string; variantName: string; addOns: { id: string; name: string }[]; qty: number; unitPricePaise: number; notes: string; status: string }
@@ -64,8 +65,8 @@ function VoidItem({ item, done }: { item: Item; done(): void }) {
     <Input label={t('Reason')} name="reason" required autoFocus />{!boss && <Input label={t('Manager PIN')} name="pin" type="password" inputMode="numeric" autoComplete="off" required />}
     <Button type="submit" tone="danger" busy={busy}>{t('Cancel item')}</Button></form></Modal>;
 }
-/** Everything about one table: orders, confirming, adding, voiding, serving. `children` receives the bill area. */
-export function SessionPanel({ id, onClose, bill }: { id: string; onClose(): void; bill?: (s: SessionV, reload: () => void) => React.ReactNode }) {
+/** Everything about one table: orders, confirming, adding, voiding, serving, billing. */
+export function SessionPanel({ id, onClose }: { id: string; onClose(): void }) {
   const t = useT();
   const q = useApi<SessionV>(`/sessions/${id}`, 'order ticket bill session alert');
   const { busy, run } = useAction();
@@ -86,7 +87,7 @@ export function SessionPanel({ id, onClose, bill }: { id: string; onClose(): voi
               <span className="flex items-center gap-1"><span className="num">{formatPaise(i.qty * i.unitPricePaise)}</span>{!pending && i.status === 'active' && s.status !== 'closed' && <Button size="sm" tone="ghost" aria-label={t('Cancel {name}', { name: i.name })} onClick={() => setVoiding(i)}>{t('Cancel')}</Button>}</span></li>)}</ul>
           </section>); })}
         {s.status !== 'closed' && <Button tone="plain" className="w-full" onClick={() => setAdding([])}>{t('Add items')}</Button>}
-        {bill?.(s, q.reload) ?? <p className="flex justify-between text-lg font-semibold"><span>{t('Total before tax')}</span><span className="num">{formatPaise(s.runningTotalPaise)}</span></p>}
+        <BillPanel sessionId={s.id} billId={s.bills[0]?.id} closed={s.status === 'closed'} hasOrders={s.orders.length > 0} before={s.runningTotalPaise} reload={q.reload} />
       </div>}
       {confirming && <ConfirmOrder o={confirming} done={() => { setConfirming(null); q.reload(); }} />}
       {voiding && <VoidItem item={voiding} done={() => { setVoiding(null); q.reload(); }} />}

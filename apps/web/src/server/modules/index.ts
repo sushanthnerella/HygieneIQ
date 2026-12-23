@@ -5,5 +5,7 @@ import './menu';
 import './alerts';
 import './orders';
 import './messages';
+import './billing';
+import './feedback';
 import './staff';
 import './system';

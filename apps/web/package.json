@@ -9,7 +9,7 @@
     "lint": "eslint --no-error-on-unmatched-pattern src tests e2e",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test --trace off",
+    "test:e2e": "bash ../../scripts/e2e.sh",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx src/server/seed/cli.ts"

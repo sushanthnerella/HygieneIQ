@@ -3,6 +3,9 @@ const manage = ['owner', 'manager'];
 export const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Service', items: [
     { href: '/app/floor', label: 'Tables', roles: ['owner', 'manager', 'cashier'] },
+    { href: '/app/bills', label: 'Bills', roles: ['owner', 'manager', 'cashier'] },
+    { href: '/app/closing', label: 'Daily closing', roles: ['owner', 'manager', 'cashier'] },
+    { href: '/app/feedback', label: 'Feedback', roles: manage },
     { href: '/app/menu', label: 'Menu', roles: ['owner', 'manager', 'cashier'] },
   ] },
   { group: 'Back of house', items: [
