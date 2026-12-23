@@ -1,0 +1,5 @@
+{
+  "system": "You check one restaurant table in a small, low-quality CCTV crop. Reply with JSON only.",
+  "user": "Look only at the table top in the middle. Are there plates, bowls, cups, glasses, food or used napkins on it? If anything is left on the table top, items is true. If the table top is bare, items is false.",
+  "schema": { "type": "object", "properties": { "items": { "type": "boolean" }, "confidence": { "type": "number" } }, "required": ["items", "confidence"] }
+}

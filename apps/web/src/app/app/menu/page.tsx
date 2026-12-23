@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DietMark, DishPhoto } from '@/components/food';
 import { Badge, Button, Check, Empty, Input, Load, Modal, PageHead, Select, Textarea, cx, formData, useAction } from '@/components/ui';
 import { api, readImage, useApi } from '@/lib/client';
@@ -38,9 +38,17 @@ function ItemForm({ item, categoryId, cats, close }: { item?: AdminItem; categor
   const [photo, setPhoto] = useState<File | null>(null);
   const [desc, setDesc] = useState({ descEn: item?.descEn ?? '', descHi: item?.descHi ?? '', descTe: item?.descTe ?? '' });
   const [name, setName] = useState(item?.name ?? '');
+  const [recipe, setRecipe] = useState((item?.recipe ?? []).map((r) => ({ ingredientId: r.ingredient.id, qty: String(r.qty) })));
+  const me = useMe();
+  const ings = useApi<{ ingredients: { id: string; name: string; unit: string }[] }>(me.outlet!.features.inventory ? '/inventory' : null).data?.ingredients ?? [];
+  const write = async () => {
+    const r = await run(() => api<{ data: { en: string; hi: string; te: string }; model: string }>('/ai/describe', 'POST', { name, diet: form.current?.diet.value, spiceLevel: +(form.current?.spiceLevel.value ?? 0), ingredients: recipe.flatMap((l) => ings.find((i) => i.id === l.ingredientId)?.name ?? []) }), t('Draft written. Read it before you save.'));
+    if (r) setDesc({ descEn: r.data.en, descHi: r.data.hi, descTe: r.data.te });
+  };
+  const form = useRef<HTMLFormElement>(null);
   const toPrice = (r: { name: string; rupee: string }[]) => r.map((v) => ({ name: v.name, pricePaise: rupees(v.rupee) }));
   return (
-    <form className="space-y-4" onSubmit={async (e) => {
+    <form ref={form} className="space-y-4" onSubmit={async (e) => {
       const el = e.currentTarget;
       const f = formData(e);
       const list = (n: string) => new FormData(el).getAll(n) as string[];
@@ -50,6 +58,7 @@ function ItemForm({ item, categoryId, cats, close }: { item?: AdminItem; categor
       };
       const ok = await run(async () => {
         const r = await api<{ id: string }>(item ? `/menu/items/${item.id}` : '/menu/items', item ? 'PATCH' : 'POST', body);
+        if (ings.length) await api(`/menu/items/${r.id}/recipe`, 'PUT', { lines: recipe.filter((l) => l.ingredientId && +l.qty > 0).map((l) => ({ ingredientId: l.ingredientId, qty: +l.qty })) });
         if (photo) await api(`/menu/items/${r.id}/photo`, 'POST', { dataUrl: await readImage(photo, 900) });
         return true;
       }, t('Saved'));
@@ -64,10 +73,14 @@ function ItemForm({ item, categoryId, cats, close }: { item?: AdminItem; categor
         <Select label={t('Type')} name="diet" defaultValue={item?.diet ?? 'veg'}><option value="veg">{t('Veg')}</option><option value="egg">{t('Egg')}</option><option value="nonveg">{t('Non-veg')}</option></Select>
         <Select label={t('Spice level')} name="spiceLevel" defaultValue={item?.spiceLevel ?? 0}>{[t('None'), t('Mild'), t('Medium'), t('Hot')].map((x, i) => <option key={i} value={i}>{x}</option>)}</Select>
       </div>
+      {me.outlet!.features.ai && <div className="flex justify-end"><Button size="sm" tone="plain" busy={busy} disabled={!name.trim()} onClick={write}>{t('Write description with AI')}</Button></div>}
       <Textarea label={t('Description')} value={desc.descEn} onChange={(e) => setDesc({ ...desc, descEn: e.target.value })} />
       <div className="grid gap-4 sm:grid-cols-2"><Textarea label={t('Description in Hindi')} value={desc.descHi} onChange={(e) => setDesc({ ...desc, descHi: e.target.value })} /><Textarea label={t('Description in Telugu')} value={desc.descTe} onChange={(e) => setDesc({ ...desc, descTe: e.target.value })} /></div>
       <PriceRows title={t('Sizes')} add={t('Add a size')} rows={variants} set={setVariants} />
       <PriceRows title={t('Add-ons')} add={t('Add an add-on')} rows={addOns} set={setAddOns} />
+      {ings.length > 0 && <fieldset className="space-y-2"><legend className="text-sm font-medium">{t('Recipe for one portion')}</legend><p className="text-sm text-muted">{t('Stock goes down by this much each time the dish is ordered.')}</p>
+        {recipe.map((l, i) => <div key={i} className="flex gap-2"><select aria-label={t('Ingredient')} className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-white px-3" value={l.ingredientId} onChange={(e) => setRecipe(recipe.map((x, j) => (j === i ? { ...x, ingredientId: e.target.value } : x)))}><option value="">{t('Choose')}</option>{ings.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select><input aria-label={t('Quantity')} type="number" min={0} step="any" className="min-h-11 w-24 rounded-lg border border-line px-3" value={l.qty} onChange={(e) => setRecipe(recipe.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} /><span className="w-8 content-center text-muted">{ings.find((g) => g.id === l.ingredientId)?.unit}</span><Button tone="plain" aria-label={t('Remove ingredient')} onClick={() => setRecipe(recipe.filter((_, j) => j !== i))}>×</Button></div>)}
+        <Button size="sm" tone="ghost" onClick={() => setRecipe([...recipe, { ingredientId: '', qty: '' }])}>{t('Add an ingredient')}</Button></fieldset>}
       <fieldset><legend className="text-sm font-medium">{t('Allergens')}</legend><div className="flex flex-wrap gap-x-5">{ALLERGENS.map((a) => <Check key={a} name="allergens" value={a} defaultChecked={item?.allergens.includes(a)} label={t(a)} />)}</div></fieldset>
       <fieldset><legend className="text-sm font-medium">{t('Served only during')}</legend><p className="text-sm text-muted">{t('Leave all unticked to serve all day')}</p><div className="flex flex-wrap gap-x-5">{['breakfast', 'lunch', 'dinner'].map((a) => <Check key={a} name="periods" value={a} defaultChecked={item?.menuPeriods.includes(a)} label={t(a)} />)}</div></fieldset>
       <div className="grid gap-4 sm:grid-cols-2">

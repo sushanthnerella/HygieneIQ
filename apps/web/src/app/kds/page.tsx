@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { Button, Load, cx, useAction } from '@/components/ui';
 import { api, useApi, useNow } from '@/lib/client';
@@ -26,6 +27,7 @@ export default function KdsPage() {
       <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <h1 className="text-xl font-bold">{t('Kitchen')} <span className="font-normal text-white/60">{me.outlet?.name}</span></h1>
         <div className="flex gap-2">{!on && <Button tone="warn" size="sm" onClick={enable}>{t('Turn on sound')}</Button>}
+          <Link href="/me" className="flex min-h-9 items-center rounded-lg px-3 text-sm font-semibold hover:bg-white/10">{t('Checklists and my work')}</Link>
           <Button tone="plain" size="sm" onClick={async () => { await api('/auth/logout', 'POST'); location.href = '/login'; }}>{t('Sign out')}</Button></div>
       </header>
       <Load q={q}>{(d) => <main className="grid gap-4 p-4 pt-0 md:grid-cols-3">{COLS.map(([k, label]) => { const list = d.tickets.filter((x) => x.status === k); return (

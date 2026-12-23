@@ -11,8 +11,11 @@ export type T = (text: string, vars?: Record<string, string | number>) => string
 /** The English text is the key, so a missing translation shows English rather than a code. */
 export function translate(lang: Lang, text: string, vars?: Record<string, string | number>): string {
   const s = dicts[lang][text] ?? text;
-  return vars ? s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? '')) : s;
+  const out = vars ? s.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? '')) : s;
+  return lang === 'en' && vars ? singular(out) : out;
 }
+/** "1 days" reads badly; covers the counted words this app uses. */
+export const singular = (s: string) => s.replace(/\b1 (day|bill|guest|waiter|check|table|rating|seat|request|checklist|task)s\b/g, '1 $1');
 const Ctx = createContext<{ lang: Lang; setLang(l: Lang): void; t: T }>({ lang: 'en', setLang() {}, t: (s, v) => translate('en', s, v) });
 
 const listeners = new Set<() => void>();

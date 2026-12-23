@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/../apps/web" || exit 1
 t=$(mktemp -d); pids=(); names=()
 run() { local n=$1; shift; ("$@" >"$t/$n" 2>&1) & pids+=($!); names+=("$n"); }
-run lint npx eslint --no-error-on-unmatched-pattern src tests e2e
+run lint npx eslint --cache --cache-location node_modules/.cache/eslint --no-error-on-unmatched-pattern src tests e2e
 run types npx tsc --noEmit
 run tests npx vitest run
 [ -n "$(ls ../../services/vision/tests/test_*.py 2>/dev/null)" ] && run vision bash ../../scripts/test-vision.sh

@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
 import { SessionPanel } from '@/components/order/session-panel';
 import { STATES, TableMap, since, type TableV } from '@/components/order/table-map';
@@ -43,7 +44,8 @@ export default function WaiterPage() {
     <div className="mx-auto min-h-dvh max-w-3xl">
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-bottle px-4 py-3 text-white">
         <div><p className="font-bold">{me.user.name}</p><p className="text-sm text-white/70">{me.outlet?.name}</p></div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/me" className="flex min-h-11 items-center rounded-lg px-3 font-semibold hover:bg-bottle-2">{t('My work')}</Link>
           <select aria-label={t('Language')} className="min-h-11 rounded-lg bg-bottle-2 px-2 text-sm" value={lang} onChange={(e) => setLang(e.target.value as Lang)}>{LANGS.map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}</select>
           {q.data?.staffId && <Button tone={q.data.onShift ? 'plain' : 'warn'} busy={busy} onClick={() => act(q.data!.onShift ? '/attendance/check-out' : '/attendance/check-in', q.data!.onShift ? t('Checked out') : t('Checked in. Orders will now reach you.'))}>{q.data.onShift ? t('Check out') : t('Check in')}</Button>}
         </div>

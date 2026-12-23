@@ -1,10 +1,11 @@
 'use client';
 import { use, useEffect, useRef, useState } from 'react';
 import { DinerBill } from '@/components/order/bill';
-import { DishBrowser, DishSheet, Stepper, type Cat, type Dish, type PickedLine } from '@/components/order/dish-picker';
+import { DietMark } from '@/components/food';
+import { DishBrowser, DishSheet, Stepper, fromPrice, type Cat, type Dish, type PickedLine } from '@/components/order/dish-picker';
 import { Badge, Button, Check, ErrorNote, Input, Loading, Modal, formData, useAction, type Tone } from '@/components/ui';
 import { api, setTableSession, useApi, HttpError } from '@/lib/client';
-import { LANGS, useI18n } from '@/lib/i18n';
+import { LANGS, localName, useI18n } from '@/lib/i18n';
 import { formatPaise } from '@/lib/money';
 
 interface OrderV { id: string; status: string; items: { id: string; name: string; variantName: string; qty: number; unitPricePaise: number; notes: string; status: string }[] }
@@ -16,6 +17,11 @@ interface State {
 const STEPS = ['placed', 'confirming', 'preparing', 'ready', 'served'];
 const LABEL: Record<string, [string, Tone]> = { placed: ['Sent to your waiter', 'amber'], confirming: ['Waiter is coming to confirm', 'amber'], preparing: ['Being prepared', 'blue'], ready: ['Ready, on its way', 'plum'], served: ['Served', 'green'], cancelled: ['Cancelled', 'red'] };
 
+function Suggest({ title, dishes, pick }: { title: string; dishes: Dish[]; pick(d: Dish): void }) {
+  const { lang } = useI18n();
+  if (!dishes.length) return null;
+  return <section className="mb-3 rounded-xl bg-turmeric-soft p-3"><h2 className="mb-2 font-semibold text-turmeric-ink">{title}</h2><ul className="flex gap-2 overflow-x-auto">{dishes.map((d) => <li key={d.id} className="shrink-0"><button type="button" onClick={() => pick(d)} className="flex min-h-11 items-center gap-2 rounded-lg bg-white px-3 font-medium"><DietMark diet={d.diet} />{localName(lang, d)}<span className="num text-muted">{formatPaise(fromPrice(d))}</span></button></li>)}</ul></section>;
+}
 function Tracker({ o }: { o: OrderV }) {
   const { t } = useI18n();
   const at = STEPS.indexOf(o.status);
@@ -33,12 +39,16 @@ function Table({ rescan }: { rescan(): void }) {
   const { busy, run } = useAction();
   const menu = useApi<{ categories: Cat[] }>('/c/menu', 'menu');
   const q = useApi<State>('/c/state', 'order ticket session bill alert');
+  const sug = useApi<{ popular: { id: string }[]; goesWith: { id: string }[] }>('/c/suggest', 'session order menu');
   const [dish, setDish] = useState<Dish | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [view, setView] = useState<'menu' | 'orders'>('menu');
   const placeKey = useRef('');
   if (!q.data || !menu.data) return q.error || menu.error ? <div className="p-4"><ErrorNote error={(q.error ?? menu.error)!} retry={() => { q.reload(); menu.reload(); }} /></div> : <Loading />;
   const s = q.data;
+  const popular = new Set(sug.data?.popular.map((x) => x.id));
+  const cats = menu.data.categories.map((c) => ({ ...c, items: c.items.map((i) => (popular.has(i.id) ? { ...i, badge: t('Popular here') } : i)) }));
+  const pairs = (sug.data?.goesWith ?? []).flatMap((g) => cats.flatMap((c) => c.items).filter((i) => i.id === g.id && !i.soldOut));
   const n = s.cart.lines.reduce((x, l) => x + l.qty, 0);
   const add = async (l: PickedLine) => { if (await run(() => api('/c/cart', 'POST', l), t('Added'))) { setDish(null); q.reload(); } };
   const call = (reason: string) => run(() => api('/c/call', 'POST', { reason }), reason === 'bill' ? t('Your waiter is bringing the bill') : t('Your waiter is on the way'));
@@ -61,7 +71,7 @@ function Table({ rescan }: { rescan(): void }) {
           <div role="tablist" className="my-3 grid grid-cols-2 rounded-lg border border-line bg-white p-1">
             {(['menu', 'orders'] as const).map((k) => <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`min-h-11 rounded-md font-semibold ${view === k ? 'bg-leaf text-white' : ''}`}>{k === 'menu' ? t('Menu') : `${t('Your orders')}${s.orders.length ? ` (${s.orders.length})` : ''}`}</button>)}
           </div>
-          {view === 'menu' ? <DishBrowser cats={menu.data.categories} onPick={setDish} /> : (
+          {view === 'menu' ? <><Suggest title={t('Goes well with your order')} dishes={pairs} pick={setDish} /><DishBrowser cats={cats} onPick={setDish} /></> : (
             <div className="space-y-4">
               {!s.orders.length && <p className="p-8 text-center text-muted">{t('Nothing ordered yet. Pick something from the menu.')}</p>}
               <ul className="space-y-3">{[...s.orders].reverse().map((o) => <Tracker key={o.id} o={o} />)}</ul>
@@ -80,6 +90,7 @@ function Table({ rescan }: { rescan(): void }) {
           <p className="mb-2 text-sm text-muted">{t('Everyone at this table shares this cart.')}</p>
           <ul className="divide-y divide-line">{s.cart.lines.map((l) => <li key={l.id} className="flex items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="font-semibold">{l.name}{l.variantName && ` (${l.variantName})`}</p><p className="text-sm text-muted">{[...l.addOns.map((a) => a.name), l.notes].filter(Boolean).join(', ')}</p><p className="num">{formatPaise(l.qty * l.unitPricePaise)}</p></div>
             <Stepper min={0} qty={l.qty} label={`${t('Quantity')}: ${l.name}`} set={async (qty) => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty })); q.reload(); }} /></li>)}</ul>
+          <Suggest title={t('Goes well with')} dishes={pairs} pick={(d) => { setCartOpen(false); setDish(d); }} />
           <Button size="lg" className="mt-4 w-full" busy={busy} onClick={async () => { if (await run(() => api('/c/orders', 'POST', { idempotencyKey: placeKey.current }), t('Order sent. Your waiter will come to confirm it.'))) { setCartOpen(false); setView('orders'); q.reload(); } }}>{t('Place order')} <span className="num">{formatPaise(s.cart.subtotalPaise)}</span></Button>
           <p className="mt-2 text-center text-sm text-muted">{t('Your waiter confirms the order at your table before cooking starts.')}</p></>}
       </Modal>}

@@ -1,15 +1,10 @@
+import { localHour } from '@/lib/time';
 import { ctxFor, type Ctx } from './ctx';
 import { prisma } from './db';
 import { dispatchDue } from './messaging';
 import { escalateAlerts } from './modules/alerts';
 import './modules';
-
-/** Work every tick, for outlets that have something waiting. */
-const everyMinute: ((c: Ctx) => Promise<unknown>)[] = [];
-/** Runs once per outlet per local day, on the first tick after `hour`. */
-const daily: { name: string; hour: number; run(c: Ctx): Promise<unknown> }[] = [];
-export const onMinute = (f: (c: Ctx) => Promise<unknown>) => void everyMinute.push(f);
-export const onDaily = (name: string, hour: number, run: (c: Ctx) => Promise<unknown>) => void daily.push({ name, hour, run });
+import { dailyJobs, minuteJobs } from './schedule';
 
 const guard = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.error(`[worker] ${what}`, e); } };
 
@@ -19,8 +14,7 @@ export async function tickFast() {
   await guard('messages', dispatchDue);
 }
 export async function runDaily(c: Ctx) {
-  const { localHour } = await import('@/lib/time');
-  for (const j of daily) {
+  for (const j of dailyJobs) {
     if (localHour(c.now(), c.tz) < j.hour) continue;
     const key = c.today();
     // The unique row is the lock: if it exists, today's run already happened.
@@ -31,7 +25,7 @@ export async function runDaily(c: Ctx) {
 export async function tickSlow() {
   for (const { id } of await prisma.outlet.findMany({ where: { setupComplete: true }, select: { id: true } })) {
     const c = await ctxFor(id);
-    for (const f of everyMinute) await guard('minute job', () => f(c));
+    for (const f of minuteJobs) await guard('minute job', () => f(c));
     await runDaily(c);
   }
 }

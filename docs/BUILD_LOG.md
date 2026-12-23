@@ -31,3 +31,11 @@ Every step taken during the autonomous build, in order, for review. Decisions an
 1. Wrote `TC-BILL-01..04`, `TC-FB-01..03`, `TC-MSG-01..02` and the bill maths tests first.
 2. Built bills, discounts with approval, splits, mock UPI, cash and card, refunds, daily closing, GST summary (CSV and PDF), feedback and the Razorpay and WhatsApp adapters.
 3. Playwright now covers bill, WhatsApp copy, failed and successful UPI, dish ratings and cash. Each spec file runs on its own server and database so they can run side by side.
+
+## M4 to M7: Food safety, stock, staff, insights
+
+1. Wrote `TC-CMP`, `TC-INV`, `TC-STF`, `TC-AI` and `TC-MENU-03..05` first. Made label and certificate photos to test reading (drawn, slightly rotated, with noise).
+2. Two of my own test expectations were wrong and were corrected: the waste cost after a later purchase price, and paid leave for hourly staff.
+3. Built the server modules, then the screens, a dashboard and nine reports (CSV and PDF).
+4. The demo now has 90 days of generated orders, stock, papers, checklists, attendance and leave.
+5. Started the Ollama benchmark of all seven models in the background.

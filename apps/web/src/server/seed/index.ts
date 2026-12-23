@@ -5,6 +5,7 @@ import { prisma } from '../db';
 import { provisionOutlet } from '../modules/provision';
 import { checkIn, createStaff } from '../modules/staff';
 import { settingsSchema } from '../settings';
+import { seedOperations } from './operations';
 import { INGREDIENTS, MENU } from './menu-data';
 
 export const DEMO_NAME = 'Demo Bistro';
@@ -41,10 +42,6 @@ export async function seedMenuAndTables(ctx: Ctx, withTables = true) {
   });
 }
 
-type Step = (c: Ctx) => Promise<void>;
-/** Later modules add their own demo records (history, compliance, cameras ...). */
-export const demoSteps: Step[] = [];
-
 const STAFF = [
   ['Meera Reddy', 'manager', DEMO_PHONES.manager, 32000], ['Imran Khan', 'cashier', DEMO_PHONES.cashier, 20000], ['Ravi Kumar', 'waiter', DEMO_PHONES.waiter, 18000], ['Lakshmi Devi', 'waiter', '+919000000005', 18000],
   ['Joseph Mathew', 'waiter', '+919000000006', 17000], ['Chef Arun', 'kitchen', DEMO_PHONES.kitchen, 35000], ['Sunita Yadav', 'kitchen', '+919000000008', 19000], ['Bilal Ahmed', 'kitchen', '+919000000009', 16000],
@@ -71,6 +68,6 @@ export async function seedDemo(): Promise<string> {
   const tables = await c.db.diningTable.findMany({ orderBy: { number: 'asc' } });
   await c.db.sectionAssignment.createMany({ data: tables.map((t) => ({ outletId: c.outletId, staffId: waiters[t.number <= 4 ? 1 : t.number <= 8 ? 0 : 2].id, tableId: t.id })) });
   for (const s of await c.db.staff.findMany({ where: { phone: { not: '+919000000009' } } })) await checkIn(c, s.id, 'manager');
-  for (const step of demoSteps) await step(await ctxFor(outlet.id));
+  await seedOperations(await ctxFor(outlet.id));
   return outlet.id;
 }

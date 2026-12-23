@@ -145,3 +145,27 @@ Required agent ADRs during the build:
 - **Decision:** A word list (English, Hindi, Telugu) labels each comment at once, so a hygiene complaint alerts the manager without waiting for a model. If Ollama is running, it refines the labels in the background.
 - **Rationale & Trade-offs:** Alerts do not depend on a slow CPU model.
 - **Verification:** `TC-FB-02`.
+
+### ADR-110: Compliance scoring, reminders and checklists
+- **Timestamp / Milestone:** 2026-12-24 05:30 IST · M4
+- **Decision:** Readiness is 100 points: licences 40, staff medicals 15, daily checklists over 7 days 25, corrective tasks 10, improvement notices 10. Each lost point has a reason on screen. Reminders use the nearest threshold still ahead (60/30/15/7/1), so a day the system was off does not lose a reminder. Checklist times are the server's; the phone's time is kept only as a note. A failed check opens a task.
+- **Rationale & Trade-offs:** Simple enough for an owner to check by hand. **The point weights and intervals are my placeholders; a food-safety consultant should confirm them.**
+- **Verification:** `TC-CMP-01` to `TC-CMP-03`.
+
+### ADR-111: Stock deduction
+- **Timestamp / Milestone:** 2026-12-24 05:32 IST · M5
+- **Decision:** Stock goes down when the waiter confirms, from the batch that expires first, skipping expired batches. If the records are short, the order still goes through and the gap is logged. Voiding before cooking starts puts stock back.
+- **Rationale & Trade-offs:** Never stops service because of a counting mistake. Making a dish unavailable automatically when an ingredient runs out is P2 (INV-07) and is not built.
+- **Verification:** `TC-INV-01` to `TC-INV-03`.
+
+### ADR-112: Payroll rules
+- **Timestamp / Milestone:** 2026-12-24 05:35 IST · M6
+- **Decision:** Monthly staff are paid for every day employed except unpaid leave and days marked absent, so blank days count as paid weekly offs. The screen warns how many days have no record. Overtime is salary / days in month / 8 hours, times a multiplier. Advances that do not fit are carried forward. Only the owner can make payroll final.
+- **Rationale & Trade-offs:** Assuming blank days are unpaid would wrongly cut pay whenever someone forgets to check in. PF, ESI and professional tax are off by default.
+- **Verification:** `TC-STF-02` gives exactly ₹16,300.
+
+### ADR-113: Forecast, insights and owner chat
+- **Timestamp / Milestone:** 2026-12-24 05:40 IST · M7
+- **Decision:** The forecast is a weekday and hour average over 8 weeks (recent weeks count more), blended with that day's usual shape and a damped trend. Accuracy is measured on the last 7 days using only earlier data. In owner chat a model may only pick from ten read-only reports; the numbers and the sentence come from code. The daily digest does not use a model at all.
+- **Rationale & Trade-offs:** No model can invent a figure or reach the database. On the demo's generated history the hourly error is 22%; **real restaurants will differ**, so the screen shows the restaurant's own error.
+- **Verification:** `TC-AI-01`, `TC-AI-02`, `TC-MENU-05`.

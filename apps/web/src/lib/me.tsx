@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect } from 'react';
 import { ErrorNote, Loading } from '@/components/ui';
 import { HttpError, useApi } from './client';
 
-export const homeFor = (role: string | null) => (role === 'waiter' ? '/waiter' : role === 'kitchen' ? '/kds' : role === 'platform' ? '/platform' : '/app');
+export const homeFor = (role: string | null) => (role === 'waiter' ? '/waiter' : role === 'kitchen' ? '/kds' : role === 'platform' ? '/platform' : role === 'consultant' ? '/app/compliance' : '/app');
 
 export interface Me {
   user: { id: string; name: string; phone: string | null; email: string | null; locale: string; isPlatformAdmin: boolean; hasPassword: boolean };
