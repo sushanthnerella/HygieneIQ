@@ -1,0 +1,115 @@
+'use client';
+import { use, useEffect, useRef, useState } from 'react';
+import { DishBrowser, DishSheet, Stepper, type Cat, type Dish, type PickedLine } from '@/components/order/dish-picker';
+import { Badge, Button, Check, ErrorNote, Input, Loading, Modal, formData, useAction, type Tone } from '@/components/ui';
+import { api, setTableSession, useApi, HttpError } from '@/lib/client';
+import { LANGS, useI18n } from '@/lib/i18n';
+import { formatPaise } from '@/lib/money';
+
+interface OrderV { id: string; status: string; items: { id: string; name: string; variantName: string; qty: number; unitPricePaise: number; notes: string; status: string }[] }
+interface State {
+  outlet: { name: string }; table: { number: number } | null; session: { status: string };
+  cart: { lines: { id: string; name: string; variantName: string; addOns: { name: string }[]; qty: number; unitPricePaise: number; notes: string }[]; subtotalPaise: number; dropped: number };
+  orders: OrderV[]; runningTotalPaise: number; customer: { phone: string; marketing: boolean } | null; bill: { status: string; totalPaise: number } | null;
+}
+const STEPS = ['placed', 'confirming', 'preparing', 'ready', 'served'];
+const LABEL: Record<string, [string, Tone]> = { placed: ['Sent to your waiter', 'amber'], confirming: ['Waiter is coming to confirm', 'amber'], preparing: ['Being prepared', 'blue'], ready: ['Ready, on its way', 'plum'], served: ['Served', 'green'], cancelled: ['Cancelled', 'red'] };
+
+function Tracker({ o }: { o: OrderV }) {
+  const { t } = useI18n();
+  const at = STEPS.indexOf(o.status);
+  const [label, tone] = LABEL[o.status];
+  return (
+    <li className="rounded-xl border border-line bg-white p-4">
+      <div className="flex items-center justify-between gap-2"><Badge tone={tone}>{t(label)}</Badge></div>
+      {at >= 0 && <div className="my-3 grid grid-cols-5 gap-1" aria-hidden>{STEPS.map((s, i) => <span key={s} className={`h-1.5 rounded-full ${i <= at ? 'bg-leaf' : 'bg-line'}`} />)}</div>}
+      <ul>{o.items.map((i) => <li key={i.id} className={i.status !== 'active' ? 'text-muted line-through' : ''}><span className="num">{i.qty} × </span>{i.name}{i.variantName && ` (${i.variantName})`}{i.notes && <span className="text-muted">, {i.notes}</span>}</li>)}</ul>
+    </li>
+  );
+}
+function Table({ rescan }: { rescan(): void }) {
+  const { t, lang, setLang } = useI18n();
+  const { busy, run } = useAction();
+  const menu = useApi<{ categories: Cat[] }>('/c/menu', 'menu');
+  const q = useApi<State>('/c/state', 'order ticket session bill alert');
+  const [dish, setDish] = useState<Dish | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [view, setView] = useState<'menu' | 'orders'>('menu');
+  const placeKey = useRef('');
+  if (!q.data || !menu.data) return q.error || menu.error ? <div className="p-4"><ErrorNote error={(q.error ?? menu.error)!} retry={() => { q.reload(); menu.reload(); }} /></div> : <Loading />;
+  const s = q.data;
+  const n = s.cart.lines.reduce((x, l) => x + l.qty, 0);
+  const add = async (l: PickedLine) => { if (await run(() => api('/c/cart', 'POST', l), t('Added'))) { setDish(null); q.reload(); } };
+  const call = (reason: string) => run(() => api('/c/call', 'POST', { reason }), reason === 'bill' ? t('Your waiter is bringing the bill') : t('Your waiter is on the way'));
+  return (
+    <div className="mx-auto min-h-dvh max-w-xl pb-28">
+      <header className="bg-bottle px-4 pt-4 pb-5 text-white">
+        <div className="flex items-start justify-between gap-3">
+          <div><h1 className="text-2xl leading-tight font-bold">{s.outlet.name}</h1><p className="text-lg text-turmeric">{t('Table {n}', { n: s.table?.number ?? '' })}</p></div>
+          <select aria-label={t('Language')} value={lang} onChange={(e) => setLang(e.target.value as 'en')} className="min-h-11 rounded-lg bg-bottle-2 px-2 text-sm">{LANGS.map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}</select>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => call('waiter')} className="min-h-11 rounded-lg bg-white/12 font-semibold hover:bg-white/20">{t('Call waiter')}</button>
+          <button type="button" onClick={() => call('bill')} disabled={!s.orders.length} className="min-h-11 rounded-lg bg-white/12 font-semibold hover:bg-white/20 disabled:opacity-50">{t('Request bill')}</button>
+        </div>
+      </header>
+      {s.session.status === 'closed' ? (
+        <div className="p-8 text-center"><h2 className="text-xl font-bold">{t('This bill is closed')}</h2><p className="mt-2 text-muted">{t('Thank you for eating with us. To order again, start a new order for this table.')}</p><Button className="mt-5" onClick={rescan}>{t('Start a new order')}</Button></div>
+      ) : (
+        <main className="px-4">
+          <div role="tablist" className="my-3 grid grid-cols-2 rounded-lg border border-line bg-white p-1">
+            {(['menu', 'orders'] as const).map((k) => <button key={k} role="tab" type="button" aria-selected={view === k} onClick={() => setView(k)} className={`min-h-11 rounded-md font-semibold ${view === k ? 'bg-leaf text-white' : ''}`}>{k === 'menu' ? t('Menu') : `${t('Your orders')}${s.orders.length ? ` (${s.orders.length})` : ''}`}</button>)}
+          </div>
+          {view === 'menu' ? <DishBrowser cats={menu.data.categories} onPick={setDish} /> : (
+            <div className="space-y-4">
+              {!s.orders.length && <p className="p-8 text-center text-muted">{t('Nothing ordered yet. Pick something from the menu.')}</p>}
+              <ul className="space-y-3">{[...s.orders].reverse().map((o) => <Tracker key={o.id} o={o} />)}</ul>
+              {s.orders.length > 0 && <p className="flex justify-between text-lg font-semibold"><span>{t('Total so far, before tax')}</span><span className="num">{formatPaise(s.runningTotalPaise)}</span></p>}
+              <Contact s={s} reload={q.reload} />
+            </div>
+          )}
+        </main>
+      )}
+      {s.session.status !== 'closed' && n > 0 && !cartOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-xl p-3"><Button size="lg" className="w-full justify-between shadow-lg" onClick={() => { placeKey.current = crypto.randomUUID?.() ?? String(Math.random()); setCartOpen(true); }}><span>{t('View cart')} ({n})</span><span className="num">{formatPaise(s.cart.subtotalPaise)}</span></Button></div>
+      )}
+      {dish && <DishSheet key={dish.id} dish={dish} close={() => setDish(null)} add={add} />}
+      {cartOpen && <Modal title={t('Your cart')} onClose={() => setCartOpen(false)}>
+        {!s.cart.lines.length ? <p className="py-6 text-center text-muted">{t('Your cart is empty')}</p> : <>
+          <p className="mb-2 text-sm text-muted">{t('Everyone at this table shares this cart.')}</p>
+          <ul className="divide-y divide-line">{s.cart.lines.map((l) => <li key={l.id} className="flex items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="font-semibold">{l.name}{l.variantName && ` (${l.variantName})`}</p><p className="text-sm text-muted">{[...l.addOns.map((a) => a.name), l.notes].filter(Boolean).join(', ')}</p><p className="num">{formatPaise(l.qty * l.unitPricePaise)}</p></div>
+            <Stepper min={0} qty={l.qty} label={`${t('Quantity')}: ${l.name}`} set={async (qty) => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty })); q.reload(); }} /></li>)}</ul>
+          <Button size="lg" className="mt-4 w-full" busy={busy} onClick={async () => { if (await run(() => api('/c/orders', 'POST', { idempotencyKey: placeKey.current }), t('Order sent. Your waiter will come to confirm it.'))) { setCartOpen(false); setView('orders'); q.reload(); } }}>{t('Place order')} <span className="num">{formatPaise(s.cart.subtotalPaise)}</span></Button>
+          <p className="mt-2 text-center text-sm text-muted">{t('Your waiter confirms the order at your table before cooking starts.')}</p></>}
+      </Modal>}
+    </div>
+  );
+}
+function Contact({ s, reload }: { s: State; reload(): void }) {
+  const { t } = useI18n();
+  const { busy, run } = useAction();
+  const [open, setOpen] = useState(!s.customer);
+  if (s.customer && !open) return <p className="rounded-xl border border-line bg-white p-4">{t('We will send your bill to {phone}.', { phone: s.customer.phone })} <button type="button" className="min-h-11 font-semibold text-leaf underline" onClick={() => setOpen(true)}>{t('Change')}</button></p>;
+  return (
+    <form className="space-y-3 rounded-xl border border-line bg-white p-4" onSubmit={async (e) => { const f = formData(e); if (await run(() => api('/c/customer', 'POST', { phone: f.phone, marketing: !!f.marketing }), t('Saved'))) { setOpen(false); reload(); } }}>
+      <h2 className="text-lg font-semibold">{t('Get the bill on WhatsApp')}</h2>
+      <Input label={t('Mobile number (optional)')} name="phone" type="tel" inputMode="tel" autoComplete="tel" required />
+      <Check name="marketing" label={t('Also send me offers from this restaurant. I can reply STOP any time.')} />
+      <Button type="submit" busy={busy} tone="plain">{t('Save number')}</Button>
+    </form>
+  );
+}
+export default function CustomerPage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = use(params);
+  const { t } = useI18n();
+  const [ready, setReady] = useState<string | null>(null);
+  const [error, setError] = useState<HttpError | null>(null);
+  const [scan, setScan] = useState(0);
+  useEffect(() => {
+    let off = false;
+    api<{ token: string; sessionId: string }>(`/t/${token}/session`, 'POST').then((r) => { if (!off) { setTableSession(r.token); setReady(r.sessionId); } }, (e) => { if (!off) setError(e); });
+    return () => { off = true; };
+  }, [token, scan]);
+  if (error) return <main className="mx-auto max-w-md p-6 pt-16 text-center"><h1 className="text-2xl font-bold">{t('This table link does not work')}</h1><p className="mt-3 text-muted">{error.code === 'bad_table_link' ? t('Scan the QR code on your table again, or ask a waiter for help.') : t(error.message)}</p></main>;
+  return ready ? <Table key={ready} rescan={() => setScan(scan + 1)} /> : <Loading />;
+}

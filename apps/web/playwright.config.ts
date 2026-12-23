@@ -1,0 +1,21 @@
+import path from 'node:path';
+import { defineConfig } from '@playwright/test';
+
+const dir = process.env.E2E_DIR || '/tmp/hiq-e2e';
+const port = Number(process.env.E2E_PORT || 3100);
+const env = {
+  DATABASE_URL: `file:${path.join(dir, 'app.db')}`, DATA_DIR: dir, APP_SECRET: 'e2e-secret-e2e-secret-e2e-secret-e2e', DEMO_MODE: '1', AI_PROVIDER: 'fallback', DEPLOYMENT_MODE: 'cloud',
+  PUBLIC_URL: `http://localhost:${port}`, VISION_SHARED_SECRET: 'e2e-vision', VISION_URL: 'http://127.0.0.1:8190',
+};
+export default defineConfig({
+  testDir: 'e2e',
+  timeout: 60_000,
+  expect: { timeout: 8000 },
+  workers: 1, // the specs share one demo restaurant
+  reporter: [['list']],
+  use: { baseURL: `http://localhost:${port}`, locale: 'en-IN', timezoneId: 'Asia/Kolkata', trace: 'off' },
+  webServer: {
+    command: `rm -rf ${dir} && mkdir -p ${dir} && npx prisma migrate deploy && npx tsx src/server/seed/cli.ts && npx next start -p ${port}`,
+    url: `http://localhost:${port}/api/health`, timeout: 120_000, env, reuseExistingServer: false, stdout: 'ignore', stderr: 'pipe',
+  },
+});

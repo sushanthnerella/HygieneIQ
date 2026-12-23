@@ -12,3 +12,16 @@ Every step taken during the autonomous build, in order, for review. Decisions an
 5. Scaffolded the pnpm workspace, Next.js app, Prisma schema (all PRD §12 entities) and first migration, with triggers that make the audit log append-only.
 6. Wrote failing tests, then the kernel: IST calendar, paise money, encryption, tenant-scoped database client, API router, AI provider with fallback.
 7. Added the CI workflow and `.env.example`.
+
+## M1: Tenancy, sign-in, setup, menu
+
+1. Wrote `TC-PLT-01..05` and `TC-MENU-01..02` first, watched them fail, then built the routes.
+2. Added a scoped database client check, OTP and password sign-in, roles, feature flags, setup wizard, signed table links, QR sheet PDF, menu editor, staff records and the audit log.
+3. Built the shared interface parts and the owner screens.
+
+## M2: Ordering, waiter, kitchen
+
+1. Wrote `TC-QR-01..05` and `TC-ORD-01..06`, then built sessions, shared cart, routing, escalation, KDS, voids and the message outbox.
+2. Added the background worker (escalation every second, housekeeping every 15 seconds).
+3. Built the customer page, waiter app, kitchen display and table map.
+4. Wrote the first Playwright test with three separate devices. It passed, and the screens were checked by eye on phone and desktop sizes.

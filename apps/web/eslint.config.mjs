@@ -6,6 +6,8 @@ export default [
   { rules: {
     '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     '@next/next/no-img-element': 'off',
+    // Full reloads on login, logout and outlet switch are deliberate: they drop the previous person's data.
+    '@next/next/no-location-assign-relative-destination': 'off',
   } },
   { ignores: ['.next/**', 'next-env.d.ts'] },
 ];

@@ -106,3 +106,25 @@ Required agent ADRs during the build:
 - **Decision:** `scopedDb(outletId)` wraps Prisma and adds `outletId` to every filter and every insert. Route handlers only receive the scoped client.
 - **Rationale & Trade-offs:** Works the same on SQLite and Postgres. Handlers must still look up IDs that arrive in a request before linking to them; the scoped lookup returns 404 for another tenant's ID.
 - **Verification:** `TC-PLT-01`.
+
+### ADR-105: Sign-in, demo code and staff login codes
+- **Timestamp / Milestone:** 2026-12-23 23:25 · M1
+- **Context:** The PRD wants phone OTP with a fixed code in the demo. A local PC has no SMS provider, and may have no internet.
+- **Options Considered:** Fixed PIN per person; SMS only; manager-issued codes.
+- **Decision:** The fixed code `123456` works only when `DEMO_MODE=1`. Otherwise codes are random. A manager can show a 10-minute login code for a staff member from the Staff page. Owners can also set an email and password. Sessions are httpOnly cookies, and several logins can be open in one browser so the demo panel can show four roles at once.
+- **Rationale & Trade-offs:** Works offline without weakening production. **Never set `DEMO_MODE=1` on a server holding real restaurants:** anyone who knows a phone number could sign in.
+- **Verification:** `TC-PLT-02`.
+
+### ADR-106: How orders reach a waiter
+- **Timestamp / Milestone:** 2026-12-23 23:35 · M2
+- **Context:** PRD ORD-01 to ORD-04 leave ties and hand-overs open.
+- **Decision:** The waiter already serving the table keeps it. Otherwise: section waiters first, then anyone checked in; fewest active tables wins, then whoever was alerted longest ago. "On shift" means checked in today. Unanswered alerts go to one backup waiter, then to the manager, where they stay until handled. If nobody is checked in, the manager is alerted at once.
+- **Decision (voids):** A signed-in owner or manager can void directly; everyone else needs a manager PIN, limited to 5 tries in 5 minutes.
+- **Rationale & Trade-offs:** The app rings while the waiter page is open, and the phone-call alert covers a locked phone. Background web push was left out because it needs HTTPS and internet, which a LAN install does not have.
+- **Verification:** `TC-ORD-01` to `TC-ORD-06`.
+
+### ADR-107: Dish pictures and fonts are bundled
+- **Timestamp / Milestone:** 2026-12-23 23:40 · M2
+- **Decision:** Dishes without a photo get a small drawing by dish type. The Anek font family (Latin, Devanagari, Telugu; OFL licence) is served by the app itself. PDFs use DejaVu Sans and are in English.
+- **Rationale & Trade-offs:** No internet requests from the customer page, so it is light and works offline. Hindi and Telugu PDFs would need another font and shaping work.
+- **Verification:** `TC-QR-01` (menu visible in under 2.5 s).

@@ -1,1 +1,35 @@
 @import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Anek Latin Variable', 'Anek Devanagari Variable', 'Anek Telugu Variable', system-ui, sans-serif;
+  --color-bottle: #17352b;
+  --color-bottle-2: #21493c;
+  --color-leaf: #1d6f50;
+  --color-leaf-dark: #155a40;
+  --color-mint: #e3f0e9;
+  --color-page: #f3f6f4;
+  --color-ink: #14211c;
+  --color-muted: #55645d;
+  --color-line: #d8dfdb;
+  --color-turmeric: #eda323;
+  --color-turmeric-soft: #fdf1d8;
+  --color-turmeric-ink: #7a4d00;
+  --color-chilli: #bf3a2b;
+  --color-chilli-soft: #fbe7e4;
+  --color-tide: #2360a5;
+  --color-tide-soft: #e4eefa;
+  --color-plum: #6b4596;
+  --color-plum-soft: #efe8f7;
+}
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--color-page); color: var(--color-ink); font-family: var(--font-sans); font-size: 16px; line-height: 1.45; }
+button, [role='button'], summary, select { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--color-turmeric); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+/* Kitchen ticket: torn lower edge, like a KOT off the printer. */
+.ticket { --s: 7px; mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--s)) 100%; padding-bottom: calc(var(--s) + 12px); }
+@keyframes ring { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(-12deg); } 20%, 40% { transform: rotate(12deg); } }
+.ring { animation: ring 1.1s infinite; transform-origin: 50% 10%; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+@media print { .no-print { display: none !important; } body { background: #fff; } }
