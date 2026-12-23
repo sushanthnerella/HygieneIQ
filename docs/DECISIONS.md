@@ -1,0 +1,84 @@
+# HygieneIQ — Architecture & Engineering Decision Log
+
+Companion to [PRD v2.0](../PRD_v2.0.md) · Updated continuously during autonomous builds ([prompts/BUILD_PROMPT.md](../prompts/BUILD_PROMPT.md))
+
+> **Instruction for the autonomous build agent (Claude Opus):**
+> Every time you make a technical, model, schema, UX, or scope trade-off during your build session, **append a new entry (`ADR-101`, `ADR-102`, …) in Section 2** before moving to the next milestone. Never make silent assumptions—the founder will read this file first after your scheduled session finishes.
+
+---
+
+## 1. Baseline Product & Architecture Decisions (Pre-Build)
+
+### ADR-001: Single Codebase for Hosted Multi-Tenant SaaS and Single-Node Local PC
+- **Status:** Accepted (2026-12-23)
+- **Context:** We want to host HygieneIQ as a multi-tenant cloud SaaS for demos and online restaurants, and also run the exact same software offline-first on a local PC inside a restaurant when broadband is unreliable. Commercial pricing and billing plans are handled outside the software build.
+- **Decision:** Build a single web/API + Python vision monorepo controlled by `DEPLOYMENT_MODE=cloud|onprem`. Use Prisma with SQLite supported out-of-the-box for single-node demo/on-prem and Postgres compatibility for scaled multi-tenant cloud. Include a tenant export/import bundle (`PORT-02`) to migrate a restaurant workspace between cloud SaaS and a local PC in one command.
+- **Consequences:** Avoids maintaining two separate products; forces clean adapter boundaries for storage, networking, and messaging.
+
+### ADR-002: Local AI via Ollama (Qwen + Gemma) with Mandatory Deterministic Fallback
+- **Status:** Accepted (2026-12-23)
+- **Context:** Per-call cloud LLM/VLM API fees add recurring variable costs and external dependencies, whereas local open models keep inference self-contained on both our server and an on-prem PC. At the same time, automated CI tests and low-RAM environments may not always have a 12B multimodal model loaded.
+- **Decision:**
+  1. Route all LLM/VLM tasks through an `AIProvider` interface backed by **Ollama**:
+     - Text tasks (dish descriptions, Instagram captions, feedback sentiment, daily digest, tool-based owner chat): benchmark `qwen2.5:7b-instruct` vs `qwen3:4b` / `qwen2.5:3b`.
+     - Vision tasks (table clean vs needs-cleaning crop check, ingredient/certificate OCR): benchmark `gemma3:12b` vs `gemma3:4b` / `qwen2.5vl:7b`.
+  2. Use lightweight **ONNX CPU person detection** (YOLO-nano class) for continuous 1 fps table occupancy and motion gating—never invoke a 7B/12B VLM on every video frame.
+  3. Ship a deterministic `FallbackAIProvider` (rule/template/heuristic + Tesseract/regex or fixture parser) so all features and tests pass deterministically even without a GPU.
+- **Consequences:** Zero recurring AI token cost in production; build agent must benchmark installed Ollama models on fixture samples during Milestone `M7` and record latency/accuracy in `ADR-101`.
+
+### ADR-003: Designing Specifically for 2–3 Non-HD (Low-Resolution) CCTV Cameras
+- **Status:** Accepted (2026-12-23)
+- **Context:** Real Indian restaurants usually provide NVR substreams (`352×288` CIF to `640×360` / `704×576` D1, compressed, variable lighting) across only 2–3 cameras. Pretending low-res streams can detect tiny hygiene details (like thin gloves or small crumbs) causes false-alarm fatigue.
+- **Decision:**
+  - Cap standard outlets at **3 cameras** (Cam 1: Dining tables; Cam 2: Kitchen line; Cam 3: Wash/storage).
+  - Crop table/zone polygons before classification and fuse **POS billing events + person detection + event-triggered VLM crop checks** for the table state machine (`vacant_clean → occupied → vacated_needs_cleaning → cleaning → vacant_clean`).
+  - Gate detections via a setup **Camera Suitability Score** (pixels-per-table, brightness, blur) and explicitly disable unsupported low-res detections (gloves, floor spills, cockroaches) while keeping staff one-tap override on the live table map.
+- **Consequences:** High reliability on high-value table turnover and occupancy; honest expectations on kitchen hygiene signals.
+
+### ADR-004: Waiter Physical Confirmation Gate on QR Orders
+- **Status:** Accepted (2026-12-23)
+- **Context:** Public table QR codes are vulnerable to prank orders, accidental taps, or kids playing with phones, wasting kitchen ingredients.
+- **Decision:** QR orders create a `PENDING_CONFIRMATION` order, auto-assign an on-shift waiter (section match → least active tables), trigger a ringing push alert + optional call alert with a 60-second acknowledgement SLA (auto-escalating on timeout), and only release the KOT to the Kitchen Display after the waiter physically confirms (and optionally edits/adds items) with the customer.
+- **Consequences:** Zero wasted kitchen food from prank scans and preserves personal hospitality while still saving waiter menu-taking time.
+
+### ADR-005: Mock Adapters + Visible In-App Messaging Outbox for 100% Demoability
+- **Status:** Accepted (2026-12-23)
+- **Context:** Every workflow (WhatsApp GST bill, waiter ringing call, post-payment dish rating prompt, expiry alerts, payslips, Instagram publishing) must be demonstrable end-to-end in the hosted SaaS demo without paid third-party credentials.
+- **Decision:** Wrap WhatsApp, SMS, Voice Call, UPI Payment, and Instagram Graph API behind clean provider interfaces defaulting to `MockAdapter`. Every mocked message/call/post renders live in an interactive **Demo Outbox & Control Panel** so users and testers can click links (e.g., pay UPI, submit dish ratings) directly during a demo.
+- **Consequences:** Self-contained demo; production cutover only requires plugging real API keys into the live adapters.
+
+### ADR-006: Policy, Legal & Privacy Guardrails
+- **Status:** Accepted (2026-12-23)
+- **Context:** Combining POS, GST, payroll, cameras, and marketing carries regulatory and platform-ban risks if implemented carelessly.
+- **Decision:**
+  - **GST & Payroll:** All tax slabs and statutory deductions (PF/ESI/PT) are configurable placeholders with clear CA-verification disclaimers; export accountant-ready summaries rather than claiming automated government filing.
+  - **Messaging & Marketing:** Separate transactional consent from marketing opt-in (unticked by default); honour `STOP` immediately; no unsolicited spam blasts.
+  - **Public Reviews:** Never gate Google review links by star rating (all customers see the same link).
+  - **Cameras:** No face recognition, no employee ranking from video, automatic face blurring on saved evidence frames.
+
+### ADR-007: Refurbished On-Prem PC Target Spec
+- **Status:** Accepted (2026-12-23)
+- **Context:** When deployed locally at a restaurant, the system must run reliably on an affordable second-hand/refurbished office PC.
+- **Decision:** Target refurbished business mini-tower/SFF PC (Intel Core i5 8th/9th Gen or Ryzen 5, **16 GB RAM**, 256–512 GB SSD, Ubuntu 24.04 LTS, wired Ethernet) + 80mm ESC/POS thermal printer. Default to quantized 3B–7B Ollama models on CPU-only boxes, unlocking `gemma3:12b` when ≥16 GB RAM (or discrete ≥8 GB GPU) passes the installer benchmark.
+
+---
+
+## 2. Autonomous Build Agent Decision Log (`ADR-101+`)
+
+*The scheduled build agent must append entries below using this template:*
+
+```markdown
+### ADR-1XX: <Short Title>
+- **Timestamp / Milestone:** <YYYY-MM-DD HH:MM> · <M0..M11>
+- **Context:** <What problem, ambiguity, or environment constraint came up?>
+- **Options Considered:** <Option A vs Option B>
+- **Decision:** <Exact choice made>
+- **Rationale & Trade-offs:** <Why this won; any limitation>
+- **Verification:** <Test IDs or benchmark numbers proving it works>
+```
+
+Required agent ADRs during the build:
+- **`ADR-101` (AI Model Benchmark & Selection):** Results of testing available Ollama models (`qwen` 4B/7B, `gemma3:12b`, `qwen2.5vl`, or fallback) on latency, RAM, JSON reliability, OCR, and low-res table clean/dirty crops.
+- **`ADR-102` (Stack, Database & Realtime Choice):** Final monorepo layout, DB engine configuration (SQLite/Postgres), and WebSocket/SSE implementation.
+- **`ADR-103` (Vision Pipeline & Low-Res Table State Tuning):** Frame resolution, polygon cropping, motion threshold, and temporal smoothing parameters chosen.
+- **`ADR-104+`:** Any additional schema, security, UX, or scope decisions taken during `M0`–`M11`.
