@@ -7,6 +7,7 @@ import { env } from '../env';
 import { bad, forbidden } from '../errors';
 import { json, open, rateLimit } from '../api/router';
 import { profileOf, userFromRequest, type UserCtx } from '../api/access';
+import { canTextCodes } from '../messaging/adapters';
 import { zName, zPhone } from '../validate';
 
 const SESSION_DAYS = 30;
@@ -34,9 +35,11 @@ export async function startSession(user: User, req: Request, setCookie: (v: stri
 
 open('POST /auth/otp/request', 'public', { body: z.object({ phone: zPhone }), rate: { max: 60, windowSec: 60 } }, async ({ body }) => {
   rateLimit(`otp ${body.phone}`, 10, 600);
+  // Without SMS, a new code would only cancel the one their manager is showing them.
+  if (!canTextCodes()) return { ok: true, texted: false };
   const user = await prisma.user.findUnique({ where: { phone: body.phone } });
   if (user) await sendOtp(body.phone, await createOtp(body.phone));
-  return { ok: true, demoCode: env.demo ? '123456' : undefined };
+  return { ok: true, texted: true, demoCode: env.demo ? '123456' : undefined };
 });
 
 open('POST /auth/otp/verify', 'public', { body: z.object({ phone: zPhone, code: z.string().trim().length(6, 'Enter the 6-digit code') }), rate: { max: 100, windowSec: 60 } }, async ({ body, req, setCookie }) => {

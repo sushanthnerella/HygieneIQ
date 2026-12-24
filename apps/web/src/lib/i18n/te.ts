@@ -1,5 +1,18 @@
 /** Telugu. Keys are the English text. Have a native speaker review these before launch. */
 export const te: Record<string, string> = {
+  "Ask your manager to open Staff, press Login code next to your name, and read it to you.": "మీ మేనేజర్‌ను స్టాఫ్ పేజీ తెరిచి, మీ పేరు పక్కన లాగిన్ కోడ్ నొక్కి, ఆ కోడ్‌ను మీకు చెప్పమని అడగండి.",
+  "Please pay your waiter.": "దయచేసి మీ వెయిటర్‌కు చెల్లించండి.",
+  "Continue to payment": "చెల్లింపుకు వెళ్లండి",
+  "After paying, show the confirmation to your waiter. They check it and close your bill.": "చెల్లించిన తర్వాత నిర్ధారణను మీ వెయిటర్‌కు చూపించండి. వారు చూసి మీ బిల్లును ముగిస్తారు.",
+  "UPI money received": "UPI డబ్బు అందింది",
+  "Paid by UPI. Table closed.": "UPI ద్వారా చెల్లించారు. టేబుల్ ముగిసింది.",
+  "Remove": "తీసివేయండి",
+  "Remove {name}": "{name} తీసివేయండి",
+  "Pay with UPI": "UPI తో చెల్లించండి",
+  "Not available any more": "ఇప్పుడు అందుబాటులో లేదు",
+  "Remove the dish that is not available to place your order.": "ఆర్డర్ పంపడానికి, అందుబాటులో లేని వంటకాన్ని తీసివేయండి.",
+  "Table is free": "టేబుల్ ఖాళీ అయింది",
+  "Guests left, free this table": "అతిథులు వెళ్లిపోయారు, టేబుల్ ఖాళీ చేయండి",
   "Total": "మొత్తం",
   "Reason": "కారణం",
   "Choose": "ఎంచుకోండి",

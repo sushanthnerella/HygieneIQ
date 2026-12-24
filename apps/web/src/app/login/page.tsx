@@ -13,6 +13,7 @@ export default function Login() {
   const [mode, setMode] = useState<'phone' | 'code' | 'email'>('phone');
   const [phone, setPhone] = useState('');
   const [hint, setHint] = useState('');
+  const [texted, setTexted] = useState(true);
   const go = (r?: { role: string | null }) => { if (r) location.href = homeFor(r.role); };
   return (
     <main className="grid min-h-dvh place-items-center p-4">
@@ -23,8 +24,8 @@ export default function Login() {
           {mode === 'phone' && (
             <form className="space-y-4" onSubmit={async (e) => {
               const d = formData(e);
-              const r = await run(() => api<{ demoCode?: string }>('/auth/otp/request', 'POST', d));
-              if (r) { setPhone(d.phone); setHint(r.demoCode ?? ''); setMode('code'); }
+              const r = await run(() => api<{ demoCode?: string; texted: boolean }>('/auth/otp/request', 'POST', d));
+              if (r) { setPhone(d.phone); setHint(r.demoCode ?? ''); setTexted(r.texted); setMode('code'); }
             }}>
               <Input label={t('Mobile number')} name="phone" type="tel" autoComplete="tel" inputMode="tel" required autoFocus placeholder="98480 22338" />
               <Button type="submit" busy={busy} className="w-full">{t('Send code')}</Button>
@@ -34,7 +35,7 @@ export default function Login() {
           {mode === 'code' && (
             <form className="space-y-4" onSubmit={async (e) => { const d = formData(e); go(await run(() => api<{ role: string }>('/auth/otp/verify', 'POST', { phone, code: d.code }))); }}>
               <Input label={t('6-digit code')} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus
-                hint={hint ? t('Demo mode: the code is {code}', { code: hint }) : t('We sent a code if this number has an account. No SMS? Your manager can show you a login code from the Staff page.')} />
+                hint={hint ? t('Demo mode: the code is {code}', { code: hint }) : texted ? t('We sent a code if this number has an account. No SMS? Your manager can show you a login code from the Staff page.') : t('Ask your manager to open Staff, press Login code next to your name, and read it to you.')} />
               <Button type="submit" busy={busy} className="w-full">{t('Sign in')}</Button>
               <Button tone="ghost" className="w-full" onClick={() => setMode('phone')}>{t('Change number')}</Button>
             </form>

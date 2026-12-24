@@ -10,19 +10,23 @@ import { useMe } from '@/lib/me';
 interface AdminItem {
   id: string; categoryId: string; name: string; nameHi: string; nameTe: string; descEn: string; descHi: string; descTe: string; pricePaise: number; gstBp: number; hsn: string; diet: string;
   allergens: string[]; menuPeriods: string[]; spiceLevel: number; art: string; photoFileId: string | null; available: boolean;
-  variants: { id: string; name: string; pricePaise: number }[]; addOns: { id: string; name: string; pricePaise: number }[]; recipe: { qty: number; ingredient: { id: string; name: string; unit: string } }[];
+  variants: { id: string; name: string; pricePaise: number; recipeMult: number }[]; addOns: { id: string; name: string; pricePaise: number }[]; recipe: { qty: number; ingredient: { id: string; name: string; unit: string } }[];
 }
 interface MenuData { categories: { id: string; name: string; items: AdminItem[] }[] }
 const ALLERGENS = ['milk', 'gluten', 'nuts', 'egg', 'soy', 'fish', 'shellfish', 'sesame', 'mustard'];
 const ARTS = ['bowl', 'bread', 'rice', 'dosa', 'skewer', 'sweet', 'glass'];
 
-function PriceRows({ title, add, rows, set }: { title: string; add: string; rows: { name: string; rupee: string }[]; set(r: { name: string; rupee: string }[]): void }) {
+/** `id` ties a row to the saved size or add-on, so renaming it does not break carts, orders or recipes that use it. */
+interface PriceRow { id?: string; name: string; rupee: string; mult?: string }
+function PriceRows({ title, add, rows, set, portions }: { title: string; add: string; rows: PriceRow[]; set(r: PriceRow[]): void; portions?: boolean }) {
   const t = useT();
   return (
     <fieldset className="space-y-2"><legend className="text-sm font-medium">{title}</legend>
+      {portions && rows.length > 0 && <p className="text-sm text-muted">{t('Name, price in ₹, and portion of the recipe (1 is the full recipe, 0.5 is half).')}</p>}
       {rows.map((r, i) => <div key={i} className="flex gap-2">
         <input aria-label={`${title}: ${t('name')}`} required className="min-h-11 min-w-0 flex-1 rounded-lg border border-line px-3" value={r.name} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
         <input aria-label={`${title}: ${t('price in ₹')}`} required type="number" min={0} step="0.01" className="min-h-11 w-28 rounded-lg border border-line px-3" value={r.rupee} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, rupee: e.target.value } : x)))} />
+        {portions && <input aria-label={`${title}: ${t('portion of the recipe')}`} title={t('How much of the recipe this size uses: 0.5 is half, 2 is double')} required type="number" min={0.1} max={10} step="any" className="min-h-11 w-20 rounded-lg border border-line px-3" value={r.mult ?? '1'} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, mult: e.target.value } : x)))} />}
         <Button tone="plain" aria-label={t('Remove {name}', { name: r.name })} onClick={() => set(rows.filter((_, j) => j !== i))}>×</Button>
       </div>)}
       <Button size="sm" tone="ghost" onClick={() => set([...rows, { name: '', rupee: '' }])}>{add}</Button>
@@ -32,7 +36,7 @@ function PriceRows({ title, add, rows, set }: { title: string; add: string; rows
 function ItemForm({ item, categoryId, cats, close }: { item?: AdminItem; categoryId?: string; cats: MenuData['categories']; close(): void }) {
   const t = useT();
   const { busy, run } = useAction();
-  const rows = (x?: { name: string; pricePaise: number }[]) => (x ?? []).map((v) => ({ name: v.name, rupee: String(v.pricePaise / 100) }));
+  const rows = (x?: { id: string; name: string; pricePaise: number; recipeMult?: number }[]): PriceRow[] => (x ?? []).map((v) => ({ id: v.id, name: v.name, rupee: String(v.pricePaise / 100), ...(v.recipeMult !== undefined ? { mult: String(v.recipeMult) } : {}) }));
   const [variants, setVariants] = useState(rows(item?.variants));
   const [addOns, setAddOns] = useState(rows(item?.addOns));
   const [photo, setPhoto] = useState<File | null>(null);
@@ -46,7 +50,7 @@ function ItemForm({ item, categoryId, cats, close }: { item?: AdminItem; categor
     if (r) setDesc({ descEn: r.data.en, descHi: r.data.hi, descTe: r.data.te });
   };
   const form = useRef<HTMLFormElement>(null);
-  const toPrice = (r: { name: string; rupee: string }[]) => r.map((v) => ({ name: v.name, pricePaise: rupees(v.rupee) }));
+  const toPrice = (r: PriceRow[]) => r.map((v) => ({ ...(v.id ? { id: v.id } : {}), name: v.name, pricePaise: rupees(v.rupee), ...(v.mult ? { recipeMult: +v.mult } : {}) }));
   return (
     <form ref={form} className="space-y-4" onSubmit={async (e) => {
       const el = e.currentTarget;
@@ -76,7 +80,7 @@ function ItemForm({ item, categoryId, cats, close }: { item?: AdminItem; categor
       {me.outlet!.features.ai && <div className="flex justify-end"><Button size="sm" tone="plain" busy={busy} disabled={!name.trim()} onClick={write}>{t('Write description with AI')}</Button></div>}
       <Textarea label={t('Description')} value={desc.descEn} onChange={(e) => setDesc({ ...desc, descEn: e.target.value })} />
       <div className="grid gap-4 sm:grid-cols-2"><Textarea label={t('Description in Hindi')} value={desc.descHi} onChange={(e) => setDesc({ ...desc, descHi: e.target.value })} /><Textarea label={t('Description in Telugu')} value={desc.descTe} onChange={(e) => setDesc({ ...desc, descTe: e.target.value })} /></div>
-      <PriceRows title={t('Sizes')} add={t('Add a size')} rows={variants} set={setVariants} />
+      <PriceRows title={t('Sizes')} add={t('Add a size')} rows={variants} set={setVariants} portions />
       <PriceRows title={t('Add-ons')} add={t('Add an add-on')} rows={addOns} set={setAddOns} />
       {ings.length > 0 && <fieldset className="space-y-2"><legend className="text-sm font-medium">{t('Recipe for one portion')}</legend><p className="text-sm text-muted">{t('Stock goes down by this much each time the dish is ordered.')}</p>
         {recipe.map((l, i) => <div key={i} className="flex gap-2"><select aria-label={t('Ingredient')} className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-white px-3" value={l.ingredientId} onChange={(e) => setRecipe(recipe.map((x, j) => (j === i ? { ...x, ingredientId: e.target.value } : x)))}><option value="">{t('Choose')}</option>{ings.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select><input aria-label={t('Quantity')} type="number" min={0} step="any" className="min-h-11 w-24 rounded-lg border border-line px-3" value={l.qty} onChange={(e) => setRecipe(recipe.map((x, j) => (j === i ? { ...x, qty: e.target.value } : x)))} /><span className="w-8 content-center text-muted">{ings.find((g) => g.id === l.ingredientId)?.unit}</span><Button tone="plain" aria-label={t('Remove ingredient')} onClick={() => setRecipe(recipe.filter((_, j) => j !== i))}>×</Button></div>)}

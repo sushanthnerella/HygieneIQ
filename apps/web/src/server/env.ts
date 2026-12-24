@@ -15,6 +15,8 @@ export const env = {
   },
   /** Demo login code and demo controls. Off unless explicitly enabled. */
   get demo() { return process.env.DEMO_MODE === '1' || process.env.NODE_ENV === 'test'; },
+  /** How many of our own proxies stand in front of the app (nginx, Caddy, a load balancer). 0 = phones connect directly. */
+  get trustProxy() { return Math.max(0, Math.floor(Number(process.env.TRUST_PROXY) || 0)); },
   get visionUrl() { return (process.env.VISION_URL || 'http://127.0.0.1:8100').replace(/\/$/, ''); },
   get visionSecret() { return process.env.VISION_SHARED_SECRET || ''; },
   get aiProvider() { return (process.env.AI_PROVIDER || 'auto') as 'auto' | 'ollama' | 'fallback'; },

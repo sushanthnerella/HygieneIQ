@@ -11,8 +11,8 @@ import { formatPaise } from '@/lib/money';
 interface OrderV { id: string; status: string; items: { id: string; name: string; variantName: string; qty: number; unitPricePaise: number; notes: string; status: string }[] }
 interface State {
   outlet: { name: string }; table: { number: number } | null; session: { status: string };
-  cart: { lines: { id: string; name: string; variantName: string; addOns: { name: string }[]; qty: number; unitPricePaise: number; notes: string }[]; subtotalPaise: number; dropped: number };
-  orders: OrderV[]; runningTotalPaise: number; customer: { phone: string; marketing: boolean } | null; bill: { status: string; totalPaise: number } | null;
+  cart: { lines: { id: string; name: string; variantName: string; addOns: { name: string }[]; qty: number; unitPricePaise: number; notes: string; soldOut: boolean }[]; subtotalPaise: number };
+  orders: OrderV[]; runningTotalPaise: number; customer: { phone: string; marketing: boolean } | null; bill: { status: string; totalPaise: number } | null; whatsapp: boolean;
 }
 const STEPS = ['placed', 'confirming', 'preparing', 'ready', 'served'];
 const LABEL: Record<string, [string, Tone]> = { placed: ['Sent to your waiter', 'amber'], confirming: ['Waiter is coming to confirm', 'amber'], preparing: ['Being prepared', 'blue'], ready: ['Ready, on its way', 'plum'], served: ['Served', 'green'], cancelled: ['Cancelled', 'red'] };
@@ -38,7 +38,7 @@ function Table({ rescan }: { rescan(): void }) {
   const { t, lang, setLang } = useI18n();
   const { busy, run } = useAction();
   const menu = useApi<{ categories: Cat[] }>('/c/menu', 'menu');
-  const q = useApi<State>('/c/state', 'order ticket session bill alert');
+  const q = useApi<State>('/c/state', 'order ticket session bill alert menu');
   const sug = useApi<{ popular: { id: string }[]; goesWith: { id: string }[] }>('/c/suggest', 'session order menu');
   const [dish, setDish] = useState<Dish | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
@@ -49,7 +49,7 @@ function Table({ rescan }: { rescan(): void }) {
   const popular = new Set(sug.data?.popular.map((x) => x.id));
   const cats = menu.data.categories.map((c) => ({ ...c, items: c.items.map((i) => (popular.has(i.id) ? { ...i, badge: t('Popular here') } : i)) }));
   const pairs = (sug.data?.goesWith ?? []).flatMap((g) => cats.flatMap((c) => c.items).filter((i) => i.id === g.id && !i.soldOut));
-  const n = s.cart.lines.reduce((x, l) => x + l.qty, 0);
+  const n = s.cart.lines.reduce((x, l) => x + l.qty, 0), gone = s.cart.lines.some((l) => l.soldOut);
   const add = async (l: PickedLine) => { if (await run(() => api('/c/cart', 'POST', l), t('Added'))) { setDish(null); q.reload(); } };
   const call = (reason: string) => run(() => api('/c/call', 'POST', { reason }), reason === 'bill' ? t('Your waiter is bringing the bill') : t('Your waiter is on the way'));
   return (
@@ -76,7 +76,7 @@ function Table({ rescan }: { rescan(): void }) {
               {!s.orders.length && <p className="p-8 text-center text-muted">{t('Nothing ordered yet. Pick something from the menu.')}</p>}
               <ul className="space-y-3">{[...s.orders].reverse().map((o) => <Tracker key={o.id} o={o} />)}</ul>
               {s.orders.length > 0 && <p className="flex justify-between text-lg font-semibold"><span>{t('Total so far, before tax')}</span><span className="num">{formatPaise(s.runningTotalPaise)}</span></p>}
-              {s.orders.some((o) => o.status === 'served') || s.bill ? <DinerBill /> : <Contact s={s} reload={q.reload} />}
+              {s.orders.some((o) => o.status === 'served') || s.bill ? <DinerBill /> : s.whatsapp && <Contact s={s} reload={q.reload} />}
             </div>
           )}
         </main>
@@ -88,10 +88,11 @@ function Table({ rescan }: { rescan(): void }) {
       {cartOpen && <Modal title={t('Your cart')} onClose={() => setCartOpen(false)}>
         {!s.cart.lines.length ? <p className="py-6 text-center text-muted">{t('Your cart is empty')}</p> : <>
           <p className="mb-2 text-sm text-muted">{t('Everyone at this table shares this cart.')}</p>
-          <ul className="divide-y divide-line">{s.cart.lines.map((l) => <li key={l.id} className="flex items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="font-semibold">{l.name}{l.variantName && ` (${l.variantName})`}</p><p className="text-sm text-muted">{[...l.addOns.map((a) => a.name), l.notes].filter(Boolean).join(', ')}</p><p className="num">{formatPaise(l.qty * l.unitPricePaise)}</p></div>
-            <Stepper min={0} qty={l.qty} label={`${t('Quantity')}: ${l.name}`} set={async (qty) => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty })); q.reload(); }} /></li>)}</ul>
+          <ul className="divide-y divide-line">{s.cart.lines.map((l) => <li key={l.id} className="flex items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="font-semibold">{l.name}{l.variantName && ` (${l.variantName})`}</p><p className="text-sm text-muted">{[...l.addOns.map((a) => a.name), l.notes].filter(Boolean).join(', ')}</p>{l.soldOut ? <p className="font-semibold text-chilli">{t('Not available any more')}</p> : <p className="num">{formatPaise(l.qty * l.unitPricePaise)}</p>}</div>
+            {l.soldOut ? <Button tone="danger" busy={busy} aria-label={t('Remove {name}', { name: l.name })} onClick={async () => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty: 0 })); q.reload(); }}>{t('Remove')}</Button> : <Stepper min={0} qty={l.qty} label={`${t('Quantity')}: ${l.name}`} set={async (qty) => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty })); q.reload(); }} />}</li>)}</ul>
           <Suggest title={t('Goes well with')} dishes={pairs} pick={(d) => { setCartOpen(false); setDish(d); }} />
-          <Button size="lg" className="mt-4 w-full" busy={busy} onClick={async () => { if (await run(() => api('/c/orders', 'POST', { idempotencyKey: placeKey.current }), t('Order sent. Your waiter will come to confirm it.'))) { setCartOpen(false); setView('orders'); q.reload(); } }}>{t('Place order')} <span className="num">{formatPaise(s.cart.subtotalPaise)}</span></Button>
+          {gone && <p role="alert" className="mt-4 rounded-lg bg-chilli-soft p-3 text-chilli">{t('Remove the dish that is not available to place your order.')}</p>}
+          <Button size="lg" className="mt-4 w-full" busy={busy} disabled={gone} onClick={async () => { if (await run(() => api('/c/orders', 'POST', { idempotencyKey: placeKey.current }), t('Order sent. Your waiter will come to confirm it.'))) { setCartOpen(false); setView('orders'); q.reload(); } }}>{t('Place order')} <span className="num">{formatPaise(s.cart.subtotalPaise)}</span></Button>
           <p className="mt-2 text-center text-sm text-muted">{t('Your waiter confirms the order at your table before cooking starts.')}</p></>}
       </Modal>}
     </div>

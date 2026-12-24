@@ -10,7 +10,7 @@ import { DishBrowser, DishSheet, Stepper, type Cat, type Dish, type PickedLine }
 
 interface Item { id: string; menuItemId: string; variantId: string | null; name: string; variantName: string; addOns: { id: string; name: string }[]; qty: number; unitPricePaise: number; notes: string; status: string }
 interface OrderV { id: string; status: string; ticketId: string | null; ticketNumber: number | null; items: Item[]; note: string }
-export interface SessionV { id: string; status: string; label: string; table: { number: number } | null; orders: OrderV[]; runningTotalPaise: number; bills: { id: string; status: string }[] }
+export interface SessionV { id: string; status: string; label: string; table: { id: string; number: number } | null; orders: OrderV[]; runningTotalPaise: number; bills: { id: string; status: string }[] }
 const TONE: Record<string, [string, Tone]> = { placed: ['Confirm at the table', 'red'], confirming: ['Confirm at the table', 'red'], preparing: ['In the kitchen', 'blue'], ready: ['Ready to serve', 'plum'], served: ['Served', 'green'], cancelled: ['Cancelled', 'grey'] };
 type Draft = PickedLine & { name: string; unit: number };
 
@@ -73,7 +73,7 @@ export function SessionPanel({ id, onClose }: { id: string; onClose(): void }) {
   const [confirming, setConfirming] = useState<OrderV | null>(null);
   const [adding, setAdding] = useState<Draft[] | null>(null);
   const [voiding, setVoiding] = useState<Item | null>(null);
-  const s = q.data;
+  const s = q.data, live = !!s?.orders.some((o) => o.status !== 'cancelled');
   return (
     <Modal wide title={s ? (s.table ? t('Table {n}', { n: s.table.number }) : s.label) : t('Loading…')} onClose={onClose}>
       {!s ? (q.error ? <ErrorNote error={q.error} /> : <Loading />) : <div className="space-y-4">
@@ -87,7 +87,8 @@ export function SessionPanel({ id, onClose }: { id: string; onClose(): void }) {
               <span className="flex items-center gap-1"><span className="num">{formatPaise(i.qty * i.unitPricePaise)}</span>{!pending && i.status === 'active' && s.status !== 'closed' && <Button size="sm" tone="ghost" aria-label={t('Cancel {name}', { name: i.name })} onClick={() => setVoiding(i)}>{t('Cancel')}</Button>}</span></li>)}</ul>
           </section>); })}
         {s.status !== 'closed' && <Button tone="plain" className="w-full" onClick={() => setAdding([])}>{t('Add items')}</Button>}
-        <BillPanel sessionId={s.id} billId={s.bills[0]?.id} closed={s.status === 'closed'} hasOrders={s.orders.length > 0} before={s.runningTotalPaise} reload={q.reload} />
+        {s.table && !live && s.status !== 'closed' && <Button tone="plain" className="w-full" busy={busy} onClick={async () => { if (await run(() => api(`/tables/${s.table!.id}/state`, 'POST', { state: 'vacant_clean' }), t('Table is free'))) onClose(); }}>{t('Guests left, free this table')}</Button>}
+        <BillPanel sessionId={s.id} billId={s.bills[0]?.id} closed={s.status === 'closed'} hasOrders={live} before={s.runningTotalPaise} reload={q.reload} />
       </div>}
       {confirming && <ConfirmOrder o={confirming} done={() => { setConfirming(null); q.reload(); }} />}
       {voiding && <VoidItem item={voiding} done={() => { setVoiding(null); q.reload(); }} />}

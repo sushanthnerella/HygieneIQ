@@ -10,6 +10,7 @@ const config: NextConfig = {
       headers: [
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'Referrer-Policy', value: 'same-origin' },
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" },
         // SAMEORIGIN (not DENY): the demo panel shows customer/waiter/KDS/manager side by side in iframes.
         { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
       ],

@@ -73,7 +73,7 @@ staff('PUT /staff/:id/tables', MANAGE, { feature: 'staff', body: z.object({ tabl
 staff('GET /sections', MANAGE, { feature: 'staff' }, async ({ ctx }) => ({ sections: await ctx.db.sectionAssignment.findMany({ select: { staffId: true, tableId: true } }) }));
 
 /** Private, loopback and link-local addresses count as the restaurant network. */
-export const isLan = (ip: string) => ip === 'local' || /^(::1|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|::ffff:(127|10|192\.168)\.)/.test(ip);
+export const isLan = (ip: string) => ip === 'local' || /^(::1|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd])/.test(ip);
 export async function checkIn(c: Ctx, staffId: string, source: 'self' | 'manager') {
   const dayKey = c.workDay();
   const a = await c.db.attendance.upsert({

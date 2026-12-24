@@ -11,6 +11,7 @@ import { buildPdf, heading, table } from '../pdf';
 import { ANY, COMPLY, MANAGE } from '../roles';
 import { zDataUrl, zDay, zName, zText } from '../validate';
 import { onDaily } from '../schedule';
+import { raiseAlert } from './alerts';
 import { onProvision } from './provision';
 import { createTask } from './tasks';
 
@@ -95,8 +96,9 @@ export async function runReminders(ctx: Ctx) {
       if (await c.db.jobRun.findFirst({ where: { name: 'doc-reminder', key } })) continue;
       await c.db.jobRun.create({ data: { outletId: c.outletId, name: 'doc-reminder', key } });
       const when = left < 0 ? `expired on ${formatDay(d.expiresOn!)}` : left === 0 ? 'expires today' : `expires in ${left} day${left === 1 ? '' : 's'}`;
-      const staffName = d.staffId ? (await c.db.staff.findUnique({ where: { id: d.staffId } }))?.name : null;
-      for (const p of to) await sendMessage(c, { channel: 'whatsapp', type: 'compliance_reminder', to: p.phone, toName: p.name, vars: { restaurant: c.outlet.name, title: `${label(d.type)}${staffName ? ` (${staffName})` : ''}`, when }, payload: { documentId: d.id } });
+      const staffName = d.staffId ? (await c.db.staff.findUnique({ where: { id: d.staffId } }))?.name : null, title = `${label(d.type)}${staffName ? ` (${staffName})` : ''}`;
+      await raiseAlert(c, { kind: 'compliance_due', title: `${title} ${when}`, targetRole: 'manager' });
+      for (const p of to) await sendMessage(c, { channel: 'whatsapp', type: 'compliance_reminder', to: p.phone, toName: p.name, vars: { restaurant: c.outlet.name, title, when }, payload: { documentId: d.id } });
     }
   });
 }

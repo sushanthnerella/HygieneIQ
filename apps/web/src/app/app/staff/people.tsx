@@ -6,7 +6,7 @@ import { useT } from '@/lib/i18n';
 import { useMe } from '@/lib/me';
 import { formatPaise, rupees } from '@/lib/money';
 
-export interface StaffRow { id: string; name: string; role: string; phone: string; joiningDate: string; salaryType: string; salaryPaise: number; allowancePaise: number; isFoodHandler: boolean; active: boolean; hasBankDetails: boolean }
+export interface StaffRow { id: string; name: string; role: string; phone: string; joiningDate: string; leftOn: string; salaryType: string; salaryPaise: number; allowancePaise: number; isFoodHandler: boolean; active: boolean; hasBankDetails: boolean }
 
 export function StaffPeople() {
   const t = useT();
@@ -15,6 +15,7 @@ export function StaffPeople() {
   const { busy, run } = useAction();
   const [edit, setEdit] = useState<StaffRow | 'new' | null>(null);
   const [code, setCode] = useState<{ code: string; name: string } | null>(null);
+  const [left, setLeft] = useState(false);
   const e0 = edit && edit !== 'new' ? edit : undefined;
   const roles = me.role === 'owner' ? ['waiter', 'kitchen', 'cashier', 'manager', 'consultant'] : ['waiter', 'kitchen', 'cashier', 'consultant'];
   return (
@@ -27,7 +28,7 @@ export function StaffPeople() {
             <td>{s.salaryPaise ? `${formatPaise(s.salaryPaise)} / ${t(s.salaryType === 'monthly' ? 'month' : s.salaryType === 'daily' ? 'day' : 'hour')}` : '–'}</td>
             <td className="text-right whitespace-nowrap">
               {s.active && <Button size="sm" tone="ghost" aria-label={`${t('Login code')}: ${s.name}`} onClick={async () => { const r = await run(() => api<{ code: string }>(`/staff/${s.id}/login-code`, 'POST')); if (r) setCode({ code: r.code, name: s.name }); }}>{t('Login code')}</Button>}
-              <Button size="sm" tone="plain" aria-label={`${t('Edit')}: ${s.name}`} onClick={() => setEdit(s)}>{t('Edit')}</Button>
+              <Button size="sm" tone="plain" aria-label={`${t('Edit')}: ${s.name}`} onClick={() => { setLeft(!s.active); setEdit(s); }}>{t('Edit')}</Button>
             </td></tr>)}
         </Table></div>
       ) : <Empty>{t('Add your waiters and kitchen staff so orders can reach them.')}</Empty>}</Load>
@@ -37,7 +38,7 @@ export function StaffPeople() {
           const f = formData(e);
           const b = {
             name: f.name, role: f.role, joiningDate: f.joiningDate, salaryType: f.salaryType, salaryPaise: rupees(f.salary || 0), allowancePaise: rupees(f.allowance || 0), isFoodHandler: !!f.isFoodHandler,
-            ...(f.pin ? { pin: f.pin } : {}), ...(f.bankDetails ? { bankDetails: f.bankDetails } : {}), ...(e0 ? { active: !!f.active } : { phone: f.phone }),
+            ...(f.pin ? { pin: f.pin } : {}), ...(f.bankDetails ? { bankDetails: f.bankDetails } : {}), ...(e0 ? { active: !left, ...(left && f.leftOn ? { leftOn: f.leftOn } : {}) } : { phone: f.phone }),
           };
           if (await run(() => api(e0 ? `/staff/${e0.id}` : '/staff', e0 ? 'PATCH' : 'POST', b), t('Saved'))) { setEdit(null); q.reload(); }
         }}>
@@ -53,7 +54,8 @@ export function StaffPeople() {
           </div>
           <Input label={t('Bank or UPI details')} name="bankDetails" autoComplete="off" placeholder={e0?.hasBankDetails ? t('Saved. Type to replace.') : ''} hint={t('Stored encrypted')} />
           <Check name="isFoodHandler" defaultChecked={e0?.isFoodHandler} label={t('Handles food (needs medical and FoSTaC certificates)')} />
-          {e0 && <Check name="active" defaultChecked={e0.active} label={t('Works here now')} />}
+          {e0 && <Check name="active" checked={!left} onChange={(ev) => setLeft(!ev.currentTarget.checked)} label={t('Works here now')} />}
+          {e0 && left && <Input label={t('Last working day')} name="leftOn" type="date" defaultValue={e0.leftOn} hint={t('Their last salary is worked out up to this day. Leave empty for today.')} />}
           <div className="flex justify-end gap-2"><Button tone="plain" onClick={() => setEdit(null)}>{t('Cancel')}</Button><Button type="submit" busy={busy}>{t('Save')}</Button></div>
         </form></Modal>}
     </>

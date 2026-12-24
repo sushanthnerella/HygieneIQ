@@ -2,13 +2,19 @@ import { createHmac } from 'node:crypto';
 import type { Outlet, Payment } from '@prisma/client';
 import { fixed2 } from '@/lib/money';
 import { safeEqual } from './crypto';
+import { env } from './env';
 
 export interface PaymentGateway { name: string; createLink(p: Payment, o: Outlet, returnUrl: string): Promise<{ payUrl: string; ref: string }>; }
 
-/** Opens the in-app mock UPI screen with success and failure buttons. */
+/** Demo only: opens the in-app mock UPI screen with success and failure buttons. */
 class MockGateway implements PaymentGateway {
   name = 'mock';
   async createLink(p: Payment, _o: Outlet, base: string) { return { payUrl: `${base}/pay/${p.token}`, ref: `mock-${p.id}` }; }
+}
+/** No gateway: the guest pays the restaurant's own UPI ID, and staff confirm that the money arrived. Nothing marks itself as paid. */
+class DirectUpi implements PaymentGateway {
+  name = 'direct';
+  async createLink(p: Payment, _o: Outlet, base: string) { return { payUrl: `${base}/pay/${p.token}`, ref: '' }; }
 }
 /** Razorpay payment links. A bill is only marked paid by the signed webhook, never by the browser. */
 class RazorpayGateway implements PaymentGateway {
@@ -27,14 +33,17 @@ class RazorpayGateway implements PaymentGateway {
 }
 export function gateway(): PaymentGateway {
   const { RAZORPAY_KEY_ID: id, RAZORPAY_KEY_SECRET: secret } = process.env;
-  return id && secret ? new RazorpayGateway(id, secret) : new MockGateway();
+  return id && secret ? new RazorpayGateway(id, secret) : env.demo ? new MockGateway() : new DirectUpi();
 }
+export const canPayOnline = (o: Outlet) => gateway().name !== 'direct' || !!o.upiVpa;
 export function verifyRazorpay(raw: string, signature: string): boolean {
   const s = process.env.RAZORPAY_WEBHOOK_SECRET;
   return !!s && safeEqual(signature, createHmac('sha256', s).update(raw).digest('hex'));
 }
-/** Standard UPI intent, opened by any UPI app on the phone. */
+/** Standard UPI intent, opened by any UPI app on the phone. Empty when the restaurant has no UPI ID: money must never go to a made-up one. */
 export function upiLink(o: Outlet, p: Payment, note: string): string {
-  const q = new URLSearchParams({ pa: o.upiVpa || 'demo@upi', pn: o.name, am: fixed2(p.amountPaise), cu: 'INR', tn: note, tr: p.token.slice(0, 30) });
+  const vpa = o.upiVpa || (env.demo ? 'demo@upi' : '');
+  if (!vpa) return '';
+  const q = new URLSearchParams({ pa: vpa, pn: o.name, am: fixed2(p.amountPaise), cu: 'INR', tn: note, tr: p.token.slice(0, 30) });
   return `upi://pay?${q.toString().replace(/\+/g, '%20')}`;
 }

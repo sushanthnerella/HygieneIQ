@@ -1,0 +1,9 @@
+# Gets and renews the https certificate by itself, and is the only thing the internet can reach.
+{$SITE_ADDRESS} {
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 13MB
+	}
+	# Live updates (/api/stream) are passed on at once; Caddy does not hold back event streams.
+	reverse_proxy web:3000
+}

@@ -2,7 +2,7 @@
  *   tsx src/server/portability-cli.ts export <outletId|only> <file>
  *   tsx src/server/portability-cli.ts import <file>
  *   tsx src/server/portability-cli.ts create "<restaurant>" "<owner>" <phone> [--sample]
- *   tsx src/server/portability-cli.ts login-code <phone> | count | fingerprint
+ *   tsx src/server/portability-cli.ts platform-admin <phone> "<name>" | login-code <phone> | count | fingerprint
  * The passphrase comes from BUNDLE_PASSPHRASE, so it does not show up in the process list.
  */
 import fs from 'node:fs/promises';
@@ -24,9 +24,13 @@ async function main() {
     const { outlet } = await provisionOutlet({ restaurantName: a[0], ownerName: a[1], ownerPhone: zPhone.parse(a[2]) });
     if (a.includes('--sample')) { await seedMenuAndTables(await ctxFor(outlet.id)); await prisma.outlet.update({ where: { id: outlet.id }, data: { setupComplete: true } }); }
     console.log(`Created ${outlet.name}`);
+  } else if (cmd === 'platform-admin') {
+    const phone = zPhone.parse(a[0]);
+    await prisma.user.upsert({ where: { phone }, update: { isPlatformAdmin: true }, create: { phone, name: a[1], isPlatformAdmin: true } });
+    console.log(`${a[1]} can now open /platform`);
   } else if (cmd === 'login-code') console.log(`Login code for ${a[0]}: ${await createOtp(zPhone.parse(a[0]))} (10 minutes)`);
   else if (cmd === 'count') console.log(`outlets: ${await prisma.outlet.count()}`);
   else if (cmd === 'fingerprint') console.log(JSON.stringify(await fingerprint(process.env.FINGERPRINT_OUTLET || (await only()))));
-  else throw new Error('Use: export, import, create, login-code, count or fingerprint');
+  else throw new Error('Use: export, import, create, platform-admin, login-code, count or fingerprint');
 }
 main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; }).finally(() => prisma.$disconnect());

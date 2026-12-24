@@ -1,27 +1,40 @@
-# docker compose up --build         -> app + vision + Ollama on one machine
-# Set APP_SECRET and VISION_SHARED_SECRET in .env first (scripts/install-onprem.sh does it for you).
+# The hosted version on one server. Set up with: sudo bash scripts/install-cloud.sh your.domain   (docs/DEPLOY_AWS.md)
+# Run one web container only: live updates and background jobs are held in that process (ADR-102).
+x-common: &common
+  restart: unless-stopped
+  init: true
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
 services:
+  proxy:
+    <<: *common
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    environment: { SITE_ADDRESS: "${SITE_ADDRESS:?Run scripts/install-cloud.sh first}" }
+    volumes: ["./infra/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    depends_on: { web: { condition: service_healthy } }
   web:
+    <<: *common
     build: { context: ., dockerfile: infra/web.Dockerfile }
-    ports: ["3000:3000"]
     env_file: .env
     environment:
       DATABASE_URL: file:/data/app.db
       DATA_DIR: /data
+      TRUST_PROXY: "1" # the proxy above
       VISION_URL: http://vision:8100
       OLLAMA_URL: http://ollama:11434
     volumes: ["./data:/data"]
-    restart: unless-stopped
-  vision:
+    stop_grace_period: 20s
+  vision: # only when COMPOSE_PROFILES contains cameras
+    <<: *common
+    profiles: [cameras]
     build: { context: ., dockerfile: infra/vision.Dockerfile }
     env_file: .env
-    environment:
-      WEB_URL: http://web:3000
-      OLLAMA_URL: http://ollama:11434
-    restart: unless-stopped
-  ollama:
+    environment: { WEB_URL: http://web:3000, OLLAMA_URL: http://ollama:11434 }
+  ollama: # only when COMPOSE_PROFILES contains ai; needs 8 GB of memory or more
+    <<: *common
+    profiles: [ai]
     image: ollama/ollama
     volumes: ["ollama:/root/.ollama"]
-    restart: unless-stopped
 volumes:
+  caddy:
   ollama:

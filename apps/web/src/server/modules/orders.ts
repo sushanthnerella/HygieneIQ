@@ -8,6 +8,7 @@ import { randomToken, verifySecret } from '../crypto';
 import { bad, conflict, forbidden, must } from '../errors';
 import { fileResponse } from '../files';
 import { sendMessage } from '../messaging';
+import { whatsappOn } from '../messaging/adapters';
 import { buildPdf } from '../pdf';
 import { printKot } from '../printer';
 import { ANY, CASH, FLOOR, KITCHEN } from '../roles';
@@ -104,7 +105,7 @@ open<undefined, CustomerCtx>('GET /c/state', 'customer', {}, async ({ ctx: { c, 
     cart: { lines, subtotalPaise: lines.reduce((t, l) => t + l.qty * l.unitPricePaise, 0) },
     orders: s.orders, runningTotalPaise: s.runningTotalPaise,
     customer: s.customer ? { phone: `${'•'.repeat(6)}${s.customer.phone.slice(-4)}`, marketing: s.customer.consentMarketing } : null,
-    bill: bill ? { status: bill.status, totalPaise: bill.totalPaise } : null, now: c.now(),
+    bill: bill ? { status: bill.status, totalPaise: bill.totalPaise } : null, whatsapp: whatsappOn(), now: c.now(),
   };
 });
 open<undefined, CustomerCtx>('GET /c/menu', 'customer', {}, async ({ ctx: { c } }) => ({ outlet: { name: c.outlet.name }, categories: await publicMenu(c) }));

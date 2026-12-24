@@ -2,6 +2,7 @@ import { prisma } from '../db';
 import { env } from '../env';
 import { ApiError, notFound } from '../errors';
 import { errorResponse, json, match, open, rateLimit } from './router';
+import { clientIp } from '../client-ip';
 import { resolveCtx } from './access';
 import '../modules';
 
@@ -22,7 +23,7 @@ export async function handleApi(req: Request): Promise<Response> {
     // Provider webhooks and the vision service authenticate with their own signature instead.
     if (req.method !== 'GET' && !m.route.pattern.startsWith('/webhooks') && m.route.access !== 'vision' && !req.headers.get('x-hiq'))
       throw new ApiError(403, 'Missing request header', 'csrf');
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
+    const ip = clientIp(req);
     if (m.route.rate) rateLimit(`${m.route.method} ${m.route.pattern} ${ip}`, m.route.rate.max, m.route.rate.windowSec);
     const ctx = await resolveCtx(req, url, m.route);
     let body: unknown;

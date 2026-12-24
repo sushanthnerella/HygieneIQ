@@ -22,6 +22,10 @@
       "esbuild",
       "prisma",
       "sharp"
-    ]
+    ],
+    "overrides": {
+      "effect@<3.22.1": "^3.22.1",
+      "deepmerge-ts@<8.0.0": "^8.0.0"
+    }
   }
 }

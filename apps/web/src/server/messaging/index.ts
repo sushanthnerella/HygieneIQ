@@ -3,7 +3,7 @@ import { singular } from '@/lib/plural';
 import type { Ctx } from '../ctx';
 import { prisma } from '../db';
 import { publish } from '../bus';
-import { adapterFor, online, type Channel } from './adapters';
+import { adapterFor, connected, online, type Channel } from './adapters';
 import { TEMPLATES, fill, type MessageType } from './templates';
 
 export interface Outgoing {
@@ -46,6 +46,8 @@ async function dispatch(): Promise<number> {
   let sent = 0;
   const touched = new Set<string>();
   for (const m of due) {
+    // Say so plainly instead of marking it sent: nobody received it.
+    if (!connected(m.channel)) { await prisma.message.update({ where: { id: m.id }, data: { status: 'not_connected', error: 'This service is not connected' } }); touched.add(m.outletId); continue; }
     if (!up && m.channel !== 'push') {
       if (m.status !== 'pending_network') { await prisma.message.update({ where: { id: m.id }, data: { status: 'pending_network' } }); touched.add(m.outletId); }
       continue;

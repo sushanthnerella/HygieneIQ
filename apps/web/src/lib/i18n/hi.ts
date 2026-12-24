@@ -1,5 +1,18 @@
 /** Hindi. Keys are the English text. Have a native speaker review these before launch. */
 export const hi: Record<string, string> = {
+  "Ask your manager to open Staff, press Login code next to your name, and read it to you.": "अपने मैनेजर से कहें कि वे स्टाफ़ पेज खोलें, आपके नाम के आगे लॉगिन कोड दबाएँ और कोड आपको बताएँ।",
+  "Please pay your waiter.": "कृपया अपने वेटर को भुगतान करें।",
+  "Continue to payment": "भुगतान पर जाएँ",
+  "After paying, show the confirmation to your waiter. They check it and close your bill.": "भुगतान के बाद अपने वेटर को पुष्टि दिखाएँ। वे जाँच कर आपका बिल बंद करेंगे।",
+  "UPI money received": "UPI से पैसा मिल गया",
+  "Paid by UPI. Table closed.": "UPI से भुगतान हुआ। टेबल बंद।",
+  "Remove": "हटाएँ",
+  "Remove {name}": "{name} हटाएँ",
+  "Pay with UPI": "UPI से भुगतान करें",
+  "Not available any more": "अब उपलब्ध नहीं है",
+  "Remove the dish that is not available to place your order.": "ऑर्डर भेजने के लिए वह डिश हटाएँ जो उपलब्ध नहीं है।",
+  "Table is free": "टेबल खाली हो गई",
+  "Guests left, free this table": "मेहमान चले गए, टेबल खाली करें",
   "Total": "कुल",
   "Reason": "कारण",
   "Choose": "चुनें",

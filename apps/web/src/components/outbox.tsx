@@ -8,7 +8,7 @@ import { Badge, Button, Empty, Load, cx, useAction, type Tone } from './ui';
 
 interface Msg { id: string; channel: string; type: string; recipient: string; recipientName: string; template: string; body: string; link: string; payload: unknown; status: string; error: string; provider: string; createdAt: string }
 const CH: Record<string, string> = { whatsapp: 'WhatsApp', sms: 'SMS', voice_call: 'Phone call', push: 'App alert' };
-const ST: Record<string, [string, Tone]> = { sent: ['Sent', 'green'], queued: ['Waiting', 'grey'], pending_network: ['Waiting for internet', 'amber'], retry: ['Trying again', 'amber'], failed: ['Failed', 'red'], skipped: ['Skipped', 'grey'] };
+const ST: Record<string, [string, Tone]> = { sent: ['Sent', 'green'], queued: ['Waiting', 'grey'], pending_network: ['Waiting for internet', 'amber'], retry: ['Trying again', 'amber'], failed: ['Failed', 'red'], skipped: ['Skipped', 'grey'], not_connected: ['Not sent', 'red'] };
 export function Outbox({ compact }: { compact?: boolean }) {
   const t = useT();
   const tz = useMe().outlet!.timezone;

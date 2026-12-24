@@ -127,3 +127,15 @@ def test_api_needs_the_shared_secret(monkeypatch):
         assert r["report"]["people"] > 0  # so the app can ask for a new picture of the empty room
         r = c.post("/probe", json={**body, "type": "http", "source": "http://127.0.0.1:1/x.jpg"}, headers={"x-vision-secret": "s3cret"})
         assert r.status_code == 422 and "No picture" in r.json()["detail"]
+
+
+def test_hosted_cameras_cannot_reach_the_servers_own_network(monkeypatch):
+    """On AWS, http://169.254.169.254 hands out the server's own credentials."""
+    from app.sources import Source, SourceError
+
+    monkeypatch.setenv("DEPLOYMENT_MODE", "cloud")
+    for kind, uri in [("http", "http://169.254.169.254/latest/meta-data"), ("http", "http://localhost:3000/a.jpg"), ("rtsp", "rtsp://user:pw@192.168.1.9/live"), ("http", "http://[::1]/x")]:
+        with pytest.raises(SourceError, match="public address"):
+            Source(kind, uri)
+    monkeypatch.setenv("DEPLOYMENT_MODE", "onprem")  # in the restaurant, cameras are on the local network
+    Source("http", "http://192.168.1.9/snap.jpg")

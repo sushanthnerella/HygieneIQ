@@ -50,8 +50,13 @@ test('TC-STF-02: owner runs payroll; waiter sees the payslip and asks for leave'
   const owner = await signIn(browser, 'owner');
   await owner.goto('/app/staff');
   await owner.getByRole('tab', { name: 'Payroll' }).click();
+  // This month is not over, so it cannot be made final; last month can.
   await owner.getByRole('button', { name: 'Work out', exact: true }).click();
-  await expect(owner.getByRole('row', { name: /Ravi Kumar/ })).toBeVisible();
+  await expect(owner.getByText('Can be made final on the last day of the month')).toBeVisible();
+  const last = new Date(); last.setDate(0);
+  await owner.getByLabel('Month').fill(`${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`);
+  await owner.getByRole('button', { name: 'Work out', exact: true }).click();
+  await expect(owner.getByRole('row', { name: /Ravi Kumar/ })).toHaveCount(2);
   owner.on('dialog', (d) => d.accept());
   await owner.getByRole('button', { name: 'Make final and send payslips' }).click();
   await expect(owner.getByText('Final', { exact: true })).toBeVisible();

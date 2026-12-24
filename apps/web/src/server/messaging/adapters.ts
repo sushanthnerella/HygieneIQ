@@ -35,6 +35,12 @@ export function adapterFor(channel: string): MessageAdapter {
   return new MockAdapter(); // SMS and voice providers are still an open decision (PRD §20.2)
 }
 
+/** On the demo everything counts as connected, because the outbox stands in for it. */
+export const connected = (channel: string) => env.demo || channel === 'push' || adapterFor(channel).name !== 'mock';
+export const whatsappOn = () => connected('whatsapp');
+/** No SMS provider is built in yet (PRD §20.2), so outside the demo nobody can be texted a login code. */
+export const canTextCodes = () => connected('sms');
+
 /** Local installs check for internet before sending; cloud servers are assumed online. */
 export async function online(): Promise<boolean> {
   if (env.mode === 'cloud') return true;

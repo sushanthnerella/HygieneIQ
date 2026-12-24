@@ -1,9 +1,13 @@
 """Camera sources: RTSP, HTTP (snapshot or MJPEG), bundled video files, and the rendered demo scenes."""
 from __future__ import annotations
 
+import ipaddress
+import os
+import socket
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import cv2
 import httpx
@@ -21,6 +25,17 @@ class SourceError(Exception):
 
 def shrink(f: np.ndarray) -> np.ndarray:
     return f if f.shape[1] <= MAX_WIDTH else cv2.resize(f, (MAX_WIDTH, f.shape[0] * MAX_WIDTH // f.shape[1]), interpolation=cv2.INTER_AREA)
+
+
+def check_public(uri: str) -> None:
+    """On a hosted server the owner of one restaurant must not be able to point a "camera" at the server's own network."""
+    host = urlsplit(uri).hostname or ""
+    try:
+        found = {str(a[4][0]).split("%")[0] for a in socket.getaddrinfo(host, None)}
+    except OSError:
+        return  # unknown name: it will simply show as offline
+    if not all(ipaddress.ip_address(a).is_global for a in found):
+        raise SourceError("On the hosted version, the camera needs a public address")
 
 
 class DemoState:
@@ -62,6 +77,8 @@ class Source:
             if path.parent != SAMPLES or not path.is_file():
                 raise SourceError("That video file is not in the samples folder")
             self.uri = str(path)
+        if kind in ("http", "rtsp") and os.environ.get("DEPLOYMENT_MODE") == "cloud":
+            check_public(uri)
         if kind == "rtsp":  # read constantly and keep the newest frame, or the buffer falls behind
             threading.Thread(target=self._drain, daemon=True).start()
 

@@ -4,6 +4,7 @@ import { ctxFor } from '../ctx';
 import { prisma } from '../db';
 import { env } from '../env';
 import { conflict, forbidden } from '../errors';
+import { canTextCodes } from '../messaging/adapters';
 import { exportBundle } from '../portability';
 import { OWNER } from '../roles';
 import { seedMenuAndTables } from '../seed';
@@ -13,6 +14,7 @@ import { provisionOutlet } from './provision';
 /** PORT-01. The phone still has to be proved with a code before anyone gets in. */
 open('POST /auth/signup', 'public', { body: z.object({ restaurantName: zName(), ownerName: zName(), phone: zPhone, sampleData: z.boolean().default(false) }), rate: { max: 20, windowSec: 3600 } }, async ({ body }) => {
   if (env.mode === 'onprem') throw forbidden('Sign-up is off on a local install');
+  if (!canTextCodes()) throw forbidden('New restaurants are set up by the HygieneIQ team for now. Please contact us.');
   const user = await prisma.user.findUnique({ where: { phone: body.phone }, include: { memberships: { where: { role: 'owner' } } } });
   // Existing owners add another restaurant from support, so a stranger cannot attach outlets to someone's number.
   if (user) throw conflict('This number already has an account. Sign in instead.');

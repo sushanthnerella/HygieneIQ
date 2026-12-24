@@ -1,5 +1,6 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
-import { localHour } from '@/lib/time';
+import { dayKey, localHour } from '@/lib/time';
 import { ctxFor, type Ctx } from './ctx';
 import { prisma } from './db';
 import { dispatchDue } from './messaging';
@@ -7,7 +8,7 @@ import { escalateAlerts } from './modules/alerts';
 import './modules';
 import { createBackup } from './backup';
 import { env } from './env';
-import { dailyJobs, minuteJobs, onDaily } from './schedule';
+import { dailyJobs, minuteJobs } from './schedule';
 
 const guard = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.error(`[worker] ${what}`, e); } };
 
@@ -26,14 +27,23 @@ export async function runDaily(c: Ctx) {
   }
 }
 export async function tickSlow() {
+  await guard('backup', () => nightlyBackup());
   for (const { id } of await prisma.outlet.findMany({ where: { setupComplete: true }, select: { id: true } })) {
     const c = await ctxFor(id);
     for (const f of minuteJobs) await guard('minute job', () => f(c));
     await runDaily(c);
   }
 }
-/** Local PCs back themselves up every night; cloud servers use their host's backups. */
-onDaily('backup', 2, async () => { if (env.mode === 'onprem') await createBackup(path.join(env.dataDir, 'backups')); });
+let lastTry = 0;
+/** The whole server's database and files, once a night after 2 AM India time. Postgres is backed up by its host. A failed try is repeated an hour later. */
+export async function nightlyBackup(now = new Date()) {
+  if (env.demo || !process.env.DATABASE_URL?.startsWith('file:') || localHour(now, 'Asia/Kolkata') < 2 || now.getTime() - lastTry < 3_600_000) return;
+  const dir = path.join(env.dataDir, 'backups'), mark = path.join(dir, '.last-night'), day = dayKey(now, 'Asia/Kolkata');
+  if ((await fs.readFile(mark, 'utf8').catch(() => '')) === day) return;
+  lastTry = now.getTime();
+  await createBackup(dir);
+  await fs.writeFile(mark, day);
+}
 
 /** Each loop waits for its own previous run, so a slow job cannot pile up. */
 export function startWorker() {

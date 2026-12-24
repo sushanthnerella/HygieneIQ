@@ -13,7 +13,8 @@ import { prisma } from '../db';
 import { bad, conflict, forbidden, must, notFound } from '../errors';
 import { fileResponse } from '../files';
 import { sendMessage } from '../messaging';
-import { gateway, upiLink, verifyRazorpay } from '../payments';
+import { whatsappOn } from '../messaging/adapters';
+import { canPayOnline, gateway, upiLink, verifyRazorpay } from '../payments';
 import { buildPdf, heading, table } from '../pdf';
 import { CASH, FLOOR, MANAGE, OWNER } from '../roles';
 import { zDay, zName, zPaise, zPhone } from '../validate';
@@ -123,6 +124,7 @@ async function billView(c: Ctx, b: FullBill) {
       payments: b.payments.filter((p) => p.status !== 'CANCELLED').map((p) => ({ id: p.id, token: p.token, method: p.method, status: p.status, amountPaise: p.amountPaise, label: p.label })),
     },
     feedbackUrl: fb ? `${baseUrl()}/f/${fb.token}` : null, publicToken: billToken(c, b.id),
+    payMode: gateway().name, canPayOnline: canPayOnline(o), whatsapp: whatsappOn(),
   };
 }
 export function billPdf(c: Ctx, b: FullBill): Promise<Buffer> {
@@ -165,10 +167,12 @@ staff('GET /bills/:id/print.pdf', FLOOR, {}, async ({ ctx, params }) => {
   await ctx.audit('bill.print', 'Bill', b.id, undefined, { invoiceNo: b.invoiceNo, copy: b.reprints + 1 });
   return fileResponse(await billPdf(ctx, b), 'application/pdf', `bill-${b.invoiceNo}.pdf`, 'no-store');
 });
+const needWhatsapp = () => { if (!whatsappOn()) throw conflict('WhatsApp is not connected yet, so this cannot be sent', 'no_whatsapp'); };
 async function sendBill(c: Ctx, b: FullBill, phone: string, name = '') {
   await sendMessage(c, { channel: 'whatsapp', type: 'bill', to: phone, toName: name, link: billUrl(c, b.id), vars: { restaurant: c.outlet.name, invoice: b.invoiceNo, total: formatPaise(b.totalPaise), link: billUrl(c, b.id) }, payload: { billId: b.id, pdf: `${baseUrl()}/api/public/bill/${billToken(c, b.id)}.pdf` } });
 }
 staff('POST /bills/:id/send', FLOOR, { body: z.object({ phone: zPhone }) }, ({ ctx, params, body }) => ctx.tx(async (c) => {
+  needWhatsapp();
   const b = must(await loadBill(c, params.id), 'Bill not found');
   await attachCustomer(c, b.sessionId, { phone: body.phone, marketing: false });
   await sendBill(c, b, body.phone);
@@ -195,6 +199,7 @@ open<undefined, CustomerCtx>('POST /c/bill', 'customer', {}, async ({ ctx: { c, 
 const zWa = z.object({ phone: zPhone, marketing: z.boolean().default(false) });
 open<typeof zWa, CustomerCtx>('POST /c/bill/whatsapp', 'customer', { body: zWa }, async ({ ctx, body }) => {
   rateLimit(`wa ${ctx.session.id}`, 3, 300);
+  needWhatsapp();
   await ctx.c.tx(async (c) => {
     const b = must(await latestBill(c, ctx.session), 'Your bill is not ready yet');
     await attachCustomer(c, ctx.session.id, body);
@@ -204,6 +209,7 @@ open<typeof zWa, CustomerCtx>('POST /c/bill/whatsapp', 'customer', { body: zWa }
 const isShare = (p: Payment) => p.method === 'split' && ['PENDING', 'FAILED'].includes(p.status);
 /** Starts a payment for whatever is still owed, replacing earlier unfinished attempts. */
 async function startPayment(c0: Ctx, billId: string, amount?: number, label = '') {
+  if (!canPayOnline(c0.outlet)) throw conflict('This restaurant does not take UPI here. Please pay your waiter.', 'no_upi');
   const p = await c0.tx(async (c) => {
     const b = must(await loadBill(c, billId), 'Bill not found');
     if (b.status !== 'ISSUED') throw conflict(b.status === 'PAID' ? 'This bill is already paid' : 'This bill was replaced. Reload to see the new one.');
@@ -262,8 +268,11 @@ staff('POST /bills/:id/pay', FLOOR, { body: z.object({ method: z.enum(['cash', '
   const p = await ctx.tx(async (c) => {
     const b = must(await loadBill(c, params.id), 'Bill not found');
     if (b.status !== 'ISSUED') throw conflict(b.status === 'PAID' ? 'This bill is already paid' : 'This bill is no longer active');
-    await c.db.payment.updateMany({ where: { billId: b.id, status: 'PENDING' }, data: { status: 'CANCELLED' } });
-    const x = await c.db.payment.create({ data: { outletId: c.outletId, billId: b.id, method: body.method, amountPaise: b.totalPaise - paidOf(b), token: randomToken(), provider: 'manual', createdAt: c.now() } });
+    const due = b.totalPaise - paidOf(b);
+    // The guest is looking at this payment on their phone: confirm that one, so their screen says "received".
+    const shown = body.method === 'upi' ? b.payments.find((p) => p.provider === 'direct' && p.status === 'PENDING' && p.method === 'upi' && p.amountPaise === due) : undefined;
+    await c.db.payment.updateMany({ where: { billId: b.id, status: 'PENDING', id: { not: shown?.id } }, data: { status: 'CANCELLED' } });
+    const x = shown ?? await c.db.payment.create({ data: { outletId: c.outletId, billId: b.id, method: body.method, amountPaise: due, token: randomToken(), provider: 'manual', createdAt: c.now() } });
     await c.audit('bill.payment', 'Bill', b.id, undefined, { method: body.method, amountPaise: x.amountPaise, invoiceNo: b.invoiceNo });
     return x;
   });
@@ -307,16 +316,17 @@ async function publicPayment(token: string) {
 open('GET /public/pay/:token', 'public', { rate: { max: 120, windowSec: 60 } }, async ({ params }) => {
   const { c, p } = await publicPayment(params.token);
   const fb = await c.db.feedback.findUnique({ where: { billId: p.billId } });
-  return { status: p.status, amountPaise: p.amountPaise, label: p.label, provider: p.provider, outlet: { name: c.outlet.name, upiVpa: c.outlet.upiVpa }, upiLink: upiLink(c.outlet, p, 'Restaurant bill'), feedbackUrl: fb ? `${baseUrl()}/f/${fb.token}` : null, billUrl: billUrl(c, p.billId) };
+  return { status: p.status, amountPaise: p.amountPaise, label: p.label, provider: p.provider, outlet: { name: c.outlet.name, upiVpa: c.outlet.upiVpa || (p.provider === 'mock' ? 'demo@upi' : '') }, payUrl: p.payUrl, upiLink: upiLink(c.outlet, p, 'Restaurant bill'), feedbackUrl: fb ? `${baseUrl()}/f/${fb.token}` : null, billUrl: billUrl(c, p.billId) };
 });
 open('GET /public/pay/:token/qr.png', 'public', { rate: { max: 60, windowSec: 60 } }, async ({ params }) => {
-  const { c, p } = await publicPayment(params.token);
-  return fileResponse(await QRCode.toBuffer(upiLink(c.outlet, p, 'Restaurant bill'), { width: 360, margin: 1 }), 'image/png', undefined, 'no-store');
+  const { c, p } = await publicPayment(params.token), link = upiLink(c.outlet, p, 'Restaurant bill');
+  if (!link) throw notFound('This restaurant has no UPI ID');
+  return fileResponse(await QRCode.toBuffer(link, { width: 360, margin: 1 }), 'image/png', undefined, 'no-store');
 });
 /** Mock UPI screen's buttons. Refused for payments created by a real gateway. */
 open('POST /public/pay/:token', 'public', { body: z.object({ result: z.enum(['success', 'failure']) }), rate: { max: 60, windowSec: 60 } }, async ({ params, body }) => {
   const { c, p } = await publicPayment(params.token);
-  if (p.provider !== 'mock' || gateway().name !== 'mock') throw forbidden('This payment is handled by the payment gateway');
+  if (p.provider !== 'mock' || gateway().name !== 'mock') throw forbidden('Only the restaurant or its payment gateway can confirm this payment');
   if (p.status === 'SUCCESS') return { status: 'SUCCESS' };
   if (p.status === 'CANCELLED') throw conflict('This payment link was replaced by a newer one');
   if (body.result === 'failure') { await c.db.payment.update({ where: { id: p.id }, data: { status: 'FAILED' } }); return { status: 'FAILED' }; }

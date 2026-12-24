@@ -2,14 +2,16 @@
 import { useState } from 'react';
 import { Button, Card, Input, Load, PageHead, Stat, Table, btn, formData, useAction } from '@/components/ui';
 import { api, fileUrl, useApi } from '@/lib/client';
+import { useMe } from '@/lib/me';
 import { useT } from '@/lib/i18n';
 import { formatPaise, rupees } from '@/lib/money';
 import { formatDay } from '@/lib/time';
 
 interface Closing { dayKey: string; openingCashPaise: number; countedCashPaise: number; expectedCashPaise: number; differencePaise: number }
-interface D { dayKey: string; openBills: number; closing: Closing | null; history: Closing[]; summary: { bills: number; grossPaise: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; discountPaise: number; refunds: number; refundPaise: number; netPaise: number; byMethod: Record<string, number>; cashRefundPaise: number } }
+interface D { dayKey: string; openBills: number; stale: boolean; closing: Closing | null; history: Closing[]; summary: { bills: number; grossPaise: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; discountPaise: number; refunds: number; refundPaise: number; netPaise: number; byMethod: Record<string, number>; cashRefundPaise: number } }
 export default function ClosingPage() {
   const t = useT();
+  const me = useMe();
   const [day, setDay] = useState('');
   const q = useApi<D>(`/closing${day ? `?day=${day}` : ''}`, 'bill');
   const { busy, run } = useAction();
@@ -22,7 +24,9 @@ export default function ClosingPage() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4"><Stat label={t('Net sales')} value={formatPaise(s.netPaise)} sub={t('{n} bills', { n: s.bills })} /><Stat label={t('Cash')} value={formatPaise(s.byMethod.cash)} /><Stat label="UPI" value={formatPaise(s.byMethod.upi)} /><Stat label={t('Card')} value={formatPaise(s.byMethod.card)} />
           <Stat label={t('Taxable value')} value={formatPaise(s.taxablePaise)} /><Stat label="CGST + SGST" value={formatPaise(s.cgstPaise + s.sgstPaise)} /><Stat label={t('Discounts')} value={formatPaise(s.discountPaise)} /><Stat label={t('Refunds')} value={formatPaise(s.refundPaise)} sub={t('{n} bills', { n: s.refunds })} /></div>
         <div className="grid items-start gap-5 lg:grid-cols-2">
-          <Card title={t('Cash drawer')}>{d.closing ? <dl className="space-y-1">{([[t('Opening cash'), d.closing.openingCashPaise], [t('Should be in the drawer'), d.closing.expectedCashPaise], [t('Counted'), d.closing.countedCashPaise], [t('Difference'), d.closing.differencePaise]] as const).map(([l, v]) => <div key={l} className="flex justify-between"><dt>{l}</dt><dd className="num font-semibold">{formatPaise(v)}</dd></div>)}<p className="pt-2 font-semibold text-leaf-dark">{t('This day is closed.')}</p></dl>
+          <Card title={t('Cash drawer')}>{d.closing ? <dl className="space-y-1">{([[t('Opening cash'), d.closing.openingCashPaise], [t('Should be in the drawer'), d.closing.expectedCashPaise], [t('Counted'), d.closing.countedCashPaise], [t('Difference'), d.closing.differencePaise]] as const).map(([l, v]) => <div key={l} className="flex justify-between"><dt>{l}</dt><dd className="num font-semibold">{formatPaise(v)}</dd></div>)}<p className="pt-2 font-semibold text-leaf-dark">{t('This day is closed.')}</p>
+            {d.stale && <p role="alert" className="rounded-lg bg-turmeric-soft p-3 text-turmeric-ink">{t('Money was taken or refunded after this day was closed, so these figures no longer match.')}</p>}
+            {me.role === 'owner' ? <Button tone="plain" busy={busy} onClick={async () => { const reason = prompt(t('Why are you reopening this day? It is saved in the audit log.')); if (reason && await run(() => api('/closing/reopen', 'POST', { day: d.dayKey, reason }), t('Day reopened. Count the drawer and close it again.'))) q.reload(); }}>{t('Reopen this day')}</Button> : d.stale && <p className="text-sm text-muted">{t('Ask the owner to reopen it.')}</p>}</dl>
             : <form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api('/closing', 'POST', { day: d.dayKey, openingCashPaise: rupees(cash.open || 0), countedCashPaise: rupees(cash.counted) }), t('Day closed'))) q.reload(); }}>
               <Input label={t('Opening cash (₹)')} type="number" min={0} step="0.01" value={cash.open} onChange={(e) => setCash({ ...cash, open: e.target.value })} /><Input label={t('Cash counted now (₹)')} type="number" min={0} step="0.01" required value={cash.counted} onChange={(e) => setCash({ ...cash, counted: e.target.value })} />
               <p className="flex justify-between"><span>{t('Should be in the drawer')}</span><strong className="num">{formatPaise(expected)}</strong></p>{cash.counted && <p className="flex justify-between"><span>{t('Difference')}</span><strong className={`num ${rupees(cash.counted) !== expected ? 'text-chilli' : ''}`}>{formatPaise(rupees(cash.counted) - expected)}</strong></p>}

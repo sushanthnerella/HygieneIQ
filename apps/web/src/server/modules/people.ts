@@ -61,8 +61,8 @@ staff('PUT /attendance', MANAGE, { ...F, body: z.object({ staffId: z.string(), d
 });
 staff('GET /attendance', MANAGE, F, async ({ ctx, query }) => {
   const month = zMonth.catch(ctx.today().slice(0, 7)).parse(query.get('month'));
-  const [people, rows, leaves] = await Promise.all([ctx.db.staff.findMany({ where: { active: true }, orderBy: { name: 'asc' } }), ctx.db.attendance.findMany({ where: { dayKey: { startsWith: month } } }), ctx.db.leaveRequest.findMany({ where: { status: 'approved', fromDay: { lte: `${month}-31` }, toDay: { gte: `${month}-01` } }, include: { leaveType: true } })]);
-  return { month, days: daysInMonth(month), today: ctx.today(), staff: people.map((p) => ({ id: p.id, name: p.name, role: p.role })), rows, leaves: leaves.map((l) => ({ staffId: l.staffId, fromDay: l.fromDay, toDay: l.toDay, paid: l.leaveType.paid })) };
+  const [people, rows, leaves] = await Promise.all([ctx.db.staff.findMany({ where: { OR: [{ active: true }, { leftOn: { gte: `${month}-01` } }] }, orderBy: { name: 'asc' } }), ctx.db.attendance.findMany({ where: { dayKey: { startsWith: month } } }), ctx.db.leaveRequest.findMany({ where: { status: 'approved', fromDay: { lte: `${month}-31` }, toDay: { gte: `${month}-01` } }, include: { leaveType: true } })]);
+  return { month, days: daysInMonth(month), today: ctx.today(), staff: people.map((p) => ({ id: p.id, name: p.name, role: p.role, hourly: p.salaryType === 'hourly' })), rows, leaves: leaves.map((l) => ({ staffId: l.staffId, fromDay: l.fromDay, toDay: l.toDay, paid: l.leaveType.paid })) };
 });
 
 // ---------- Leave ----------
@@ -138,7 +138,7 @@ staff('POST /payroll', MANAGE, { ...F, body: z.object({ month: zMonth }) }, ({ c
   }
   return c.db.payrollRun.findUniqueOrThrow({ where: { id: run.id }, include: { payslips: { include: { staff: { select: { name: true, role: true } } } } } });
 }));
-staff('GET /payroll', MANAGE, F, async ({ ctx }) => ({ month: ctx.today().slice(0, 7), runs: await ctx.db.payrollRun.findMany({ orderBy: { month: 'desc' }, include: { payslips: { include: { staff: { select: { name: true, role: true } } } } } }), advances: await ctx.db.advance.findMany({ where: { payrollRunId: null }, include: { staff: { select: { name: true } } } }) }));
+staff('GET /payroll', MANAGE, F, async ({ ctx }) => ({ month: ctx.today().slice(0, 7), today: ctx.today(), runs: await ctx.db.payrollRun.findMany({ orderBy: { month: 'desc' }, include: { payslips: { include: { staff: { select: { name: true, role: true } } } } } }), advances: await ctx.db.advance.findMany({ where: { payrollRunId: null }, include: { staff: { select: { name: true } } } }) }));
 
 const slipToken = (c: Ctx, id: string) => `${id}~${hmac(c.outlet.qrSecret, `payslip:${id}`).slice(0, 24)}`;
 function payslipPdf(c: Ctx, month: string, b: Breakdown) {
