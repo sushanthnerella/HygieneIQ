@@ -17,9 +17,10 @@ PY=$(vision_python) || { PY=; echo "Python 3 with venv was not found, so the cam
 say "2/4 Building"; cd "$ROOT/apps/web"; npx next build >"$DATA/build.log" 2>&1 || { tail -30 "$DATA/build.log"; die "The build failed"; }
 say "3/4 Creating Demo Bistro"; npx prisma migrate deploy >/dev/null 2>&1; npx tsx src/server/seed/cli.ts
 say "4/4 Starting"
-trap 'kill $(jobs -p) 2>/dev/null' EXIT
-npx next start -H 0.0.0.0 -p "$PORT" >"$DATA/web.log" 2>&1 &
-[ -n "$PY" ] && (cd "$ROOT/services/vision" && exec "$PY" -m uvicorn app.main:app --port "$VPORT" --log-level warning) >"$DATA/vision.log" 2>&1 &
+PIDS=(); stop() { trap - EXIT INT TERM; kill "${PIDS[@]}" 2>/dev/null || true; wait 2>/dev/null; exit 0; }
+trap stop EXIT INT TERM
+(exec node node_modules/next/dist/bin/next start -H 0.0.0.0 -p "$PORT") >"$DATA/web.log" 2>&1 & PIDS+=($!)
+if [ -n "$PY" ]; then (cd "$ROOT/services/vision" && exec "$PY" -m uvicorn app.main:app --port "$VPORT" --log-level warning) >"$DATA/vision.log" 2>&1 & PIDS+=($!); fi
 wait_http "http://localhost:$PORT/api/health" || { tail -30 "$DATA/web.log"; die "The app did not start"; }
 say "Demo Bistro is running:  http://localhost:$PORT/demo"
 echo "Walkthrough: docs/DEMO_SCRIPT.md     Stop: Ctrl+C"
