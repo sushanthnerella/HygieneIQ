@@ -19,10 +19,10 @@ function AlertCard({ a, now, open, act }: { a: Alert; now: number; open(): void;
   return (
     <li className={cx('rounded-xl border-2 p-4', waiting ? 'border-chilli bg-chilli-soft' : 'border-line bg-white')}>
       <div className="flex items-start gap-3">
-        <svg viewBox="0 0 24 24" className={cx('size-7 shrink-0 fill-chilli', waiting && a.ringing && 'ring')} aria-hidden><path d="M12 2a6 6 0 0 0-6 6v4.5L4 16v1h16v-1l-2-3.5V8a6 6 0 0 0-6-6zm0 20a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22z" /></svg>
+        <svg viewBox="0 0 24 24" className={cx('size-7 shrink-0 fill-chilli', waiting && a.ringing && 'bell')} aria-hidden><path d="M12 2a6 6 0 0 0-6 6v4.5L4 16v1h16v-1l-2-3.5V8a6 6 0 0 0-6-6zm0 20a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22z" /></svg>
         <div className="flex-1"><p className="text-xl leading-tight font-bold">{a.title}</p><p className="text-sm text-muted">{since(now - Date.parse(a.createdAt), t)}{a.level > 0 && `, ${t('nobody answered earlier')}`}{left !== null && waiting && `, ${t('{s} s left to accept', { s: left })}`}</p></div>
       </div>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         {waiting && <Button size="lg" className="flex-1" onClick={act}>{a.kind === 'new_order' ? t('Accept, I am going') : t('On it')}</Button>}
         {a.sessionId && <Button size="lg" tone={waiting ? 'plain' : 'primary'} className="flex-1" onClick={open}>{a.kind === 'new_order' && !waiting ? t('Check and confirm') : t('Open table')}</Button>}
       </div>

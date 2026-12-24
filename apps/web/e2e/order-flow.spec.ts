@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { phoneSize, signIn, tableLink } from './helpers';
+import { api, phoneSize, signIn, tableLink } from './helpers';
 
 test('TC-QR-01, ORD-02, ORD-04, ORD-05: customer, waiter and kitchen on separate devices', async ({ browser }) => {
   const [manager, waiter, kitchen] = await Promise.all([signIn(browser, 'manager'), signIn(browser, 'waiter', phoneSize), signIn(browser, 'kitchen')]);
@@ -60,4 +60,19 @@ test('TC-MENU-02: sold out shows on the customer phone without a refresh', async
   await expect(customer.getByText('Sold out')).toBeVisible();
   await manager.getByRole('button', { name: 'Mark available: Kulfi' }).click();
   await expect(customer.getByRole('button', { name: 'Add Kulfi' })).toBeVisible();
+});
+
+test('screens fit a small phone without sideways scrolling, and buttons stay inside their cards', async ({ browser }) => {
+  const small = { width: 340, height: 700 };
+  const [manager, waiter] = await Promise.all([signIn(browser, 'manager', small), signIn(browser, 'waiter', small)]);
+  await api(manager, '/demo/order', 'POST', { table: 8 });
+  const card = waiter.getByRole('region', { name: 'Alerts' }).getByRole('listitem').first();
+  await expect(card).toBeVisible();
+  const [c, b] = [await card.boundingBox(), await card.getByRole('button', { name: 'Open table' }).boundingBox()];
+  expect(b!.x + b!.width).toBeLessThanOrEqual(c!.x + c!.width);
+  const wide: string[] = [];
+  const check = async (p: typeof manager, path: string) => { await p.goto(path); await expect(p.getByText('Loading…')).toHaveCount(0); const over = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); if (over > 0) wide.push(`${path} +${over}`); };
+  for (const u of ['/app', '/app/floor', '/app/bills', '/app/closing', '/app/feedback', '/app/menu', '/app/inventory', '/app/compliance', '/app/cameras', '/app/staff', '/app/insights', '/app/marketing', '/app/reports', '/app/setup', '/app/messages', '/app/settings', '/demo']) await check(manager, u);
+  for (const u of ['/waiter', '/me', await tableLink(manager, 8)]) await check(waiter, u);
+  expect(wide).toEqual([]);
 });
