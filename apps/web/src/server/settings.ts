@@ -14,6 +14,8 @@ export const settingsSchema = z.object({
   expiryAlertDays: z.number().int().min(1).max(60).default(3),
   documentReminderDays: z.array(z.number().int()).default([60, 30, 15, 7, 1]),
   evidenceRetentionDays: z.number().int().min(1).max(90).default(7),
+  /** On-prem only: address of an 80 mm ESC/POS printer on the restaurant network. */
+  printerHost: z.string().trim().regex(/^([\w.-]+(:\d{1,5})?)?$/, 'Use an address like 192.168.1.50').default(''),
   attendanceLanOnly: z.boolean().default(false),
   openMin: z.number().int().min(0).max(1440).default(660),
   closeMin: z.number().int().min(0).max(1440).default(1380),

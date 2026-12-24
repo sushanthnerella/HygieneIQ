@@ -1,0 +1,37 @@
+import { expect, test } from '@playwright/test';
+import { api, phoneSize, signIn, tableLink } from '../e2e/helpers';
+
+test('TC-ONP-01: scan, confirm, cook, pay cash and do the checklist with no internet', async ({ browser }) => {
+  const [manager, waiter, kitchen] = await Promise.all([signIn(browser, 'manager'), signIn(browser, 'waiter', phoneSize), signIn(browser, 'kitchen')]);
+  const customer = await (await browser.newContext({ viewport: phoneSize })).newPage();
+  const failed: string[] = [];
+  customer.on('requestfailed', (r) => { if (!r.url().includes('/stream')) failed.push(r.url()); });
+  await customer.goto(await tableLink(manager, 7));
+  await customer.getByRole('button', { name: 'Add Butter Naan' }).click();
+  await customer.getByRole('dialog').getByRole('button', { name: /^Add ₹/ }).click();
+  await customer.getByRole('button', { name: /View cart/ }).click();
+  await customer.getByRole('button', { name: /Place order/ }).click();
+  await waiter.getByRole('button', { name: 'Accept, I am going' }).click();
+  await waiter.getByRole('button', { name: 'Check and confirm' }).click();
+  await waiter.getByRole('dialog').getByRole('button', { name: 'Check and confirm' }).click();
+  await waiter.getByRole('button', { name: 'Confirm and send to kitchen' }).click();
+  const tk = kitchen.locator('li.ticket', { hasText: 'Table 7' });
+  await tk.getByRole('button', { name: 'Start preparing' }).click();
+  await tk.getByRole('button', { name: 'Mark ready' }).click();
+  await waiter.getByRole('button', { name: 'Mark served' }).click();
+  await waiter.getByRole('button', { name: 'Make the bill' }).click();
+  await customer.getByLabel('Send this bill to WhatsApp').fill('9848099999');
+  await customer.getByRole('button', { name: 'Send bill' }).click();
+  await waiter.getByRole('button', { name: 'Cash', exact: true }).click();
+  await expect(waiter.getByText('Paid in cash. Table closed.')).toBeVisible();
+  await expect(customer.getByText('This bill is closed')).toBeVisible();
+  await kitchen.goto('/me');
+  await kitchen.getByRole('tab', { name: 'Checklists' }).click();
+  await kitchen.getByRole('button', { name: 'Start: Closing checks' }).click();
+  await kitchen.getByLabel('Fridge temperature (°C)').fill('3');
+  for (const b of await kitchen.getByRole('button', { name: /: Yes$/ }).all()) await b.click();
+  await kitchen.getByRole('button', { name: 'Submit checklist' }).click();
+  await expect(kitchen.locator('li', { hasText: 'Closing checks' })).toContainText(/Done/);
+  await expect.poll(async () => (await api<{ messages: { type: string; status: string }[] }>(manager, '/messages')).messages.find((m) => m.type === 'bill')?.status, { timeout: 15_000 }).toBe('pending_network');
+  expect(failed).toEqual([]);
+});

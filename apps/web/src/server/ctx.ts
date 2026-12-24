@@ -13,6 +13,7 @@ export class Ctx {
   readonly settings: Settings;
   readonly features: Features;
   private pending: BusEvent[] | null = null;
+  private after: (() => void)[] | null = null;
 
   constructor(readonly outlet: Outlet, readonly db: Db, readonly actor: Actor | null, private root: PrismaClient | null) {
     this.settings = parseSettings(outlet.settings);
@@ -27,19 +28,23 @@ export class Ctx {
   /** Runs fn in one DB transaction; events are published only after it commits. Nested calls join. */
   async tx<T>(fn: (c: Ctx) => Promise<T>): Promise<T> {
     if (!this.root) return fn(this);
-    const pending: BusEvent[] = [];
+    const pending: BusEvent[] = [], after: (() => void)[] = [];
     const out = await this.root.$transaction(async (db) => {
       const c = new Ctx(this.outlet, db, this.actor, null);
       c.pending = pending;
+      c.after = after;
       return fn(c);
     }, { maxWait: 30_000, timeout: 30_000 });
     pending.forEach((e) => publish(this.outletId, e));
+    after.forEach((f) => f());
     return out;
   }
   emit(e: BusEvent) {
     if (this.pending) this.pending.push(e);
     else publish(this.outletId, e);
   }
+  /** Side work such as printing: starts only once the data is safely saved. */
+  afterCommit(f: () => void) { if (this.after) this.after.push(f); else f(); }
   async audit(action: string, entity: string, entityId: string, before?: unknown, after?: unknown, actor = this.actor) {
     await this.db.auditLog.create({
       data: {

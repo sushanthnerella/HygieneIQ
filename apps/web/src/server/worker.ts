@@ -1,10 +1,13 @@
+import path from 'node:path';
 import { localHour } from '@/lib/time';
 import { ctxFor, type Ctx } from './ctx';
 import { prisma } from './db';
 import { dispatchDue } from './messaging';
 import { escalateAlerts } from './modules/alerts';
 import './modules';
-import { dailyJobs, minuteJobs } from './schedule';
+import { createBackup } from './backup';
+import { env } from './env';
+import { dailyJobs, minuteJobs, onDaily } from './schedule';
 
 const guard = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.error(`[worker] ${what}`, e); } };
 
@@ -29,6 +32,9 @@ export async function tickSlow() {
     await runDaily(c);
   }
 }
+/** Local PCs back themselves up every night; cloud servers use their host's backups. */
+onDaily('backup', 2, async () => { if (env.mode === 'onprem') await createBackup(path.join(env.dataDir, 'backups')); });
+
 /** Each loop waits for its own previous run, so a slow job cannot pile up. */
 export function startWorker() {
   const g = globalThis as unknown as { __hiqWorker?: boolean };

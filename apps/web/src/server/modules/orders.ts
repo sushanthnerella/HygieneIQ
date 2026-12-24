@@ -9,6 +9,7 @@ import { bad, conflict, forbidden, must } from '../errors';
 import { fileResponse } from '../files';
 import { sendMessage } from '../messaging';
 import { buildPdf } from '../pdf';
+import { printKot } from '../printer';
 import { ANY, CASH, FLOOR, KITCHEN } from '../roles';
 import { zName, zPhone, zText } from '../validate';
 import { alertScope, alertWaiter, isManager, raiseAlert, resolveAlerts } from './alerts';
@@ -185,6 +186,7 @@ async function releaseToKitchen(c: Ctx, orderId: string, s: TableSession) {
   if (s.tableId) await setTableState(c, s.tableId, 'occupied', 'pos');
   c.emit({ type: 'order', sessionId: s.id });
   c.emit({ type: 'ticket', sessionId: s.id });
+  c.afterCommit(() => void printKot(c.outletId, tk.id).catch((e) => console.error('[printer]', e)));
   return { orderId, ticketId: tk.id, ticketNumber: tk.number };
 }
 export async function addOrder(c: Ctx, s: TableSession, lines: Line[], source: 'waiter' | 'counter', note = '') {
