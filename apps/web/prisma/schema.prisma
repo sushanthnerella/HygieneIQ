@@ -1026,6 +1026,7 @@ model Campaign {
   audience  Int      @default(0)
   sent      Int      @default(0)
   skipped   Int      @default(0)
+  params    Json     @default("{}")
   createdAt DateTime
   sentAt    DateTime?
 

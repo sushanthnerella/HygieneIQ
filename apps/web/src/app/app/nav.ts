@@ -17,12 +17,14 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Grow', items: [
     { href: '/app/insights', label: 'Insights', roles: manage, feature: 'ai' },
+    { href: '/app/marketing', label: 'Marketing', roles: manage, feature: 'marketing' },
     { href: '/app/reports', label: 'Reports', roles: manage },
   ] },
   { group: 'Manage', items: [
     { href: '/app/setup', label: 'Tables and QR codes', roles: manage },
     { href: '/app/messages', label: 'Messages', roles: ['owner', 'manager', 'cashier'] },
     { href: '/app/audit', label: 'Audit log', roles: manage },
+    { href: '/app/move', label: 'Move to a local PC', roles: ['owner'] },
     { href: '/app/settings', label: 'Settings', roles: manage },
   ] },
 ];

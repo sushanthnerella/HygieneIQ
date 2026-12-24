@@ -95,8 +95,3 @@ open<typeof mePatch, UserCtx>('PATCH /me', 'user', { body: mePatch }, async ({ c
   const { password, ...rest } = body;
   await prisma.user.update({ where: { id: ctx.user.id }, data: { ...rest, ...(password ? { passwordHash: hashSecret(password) } : {}) } });
 });
-
-open('POST /auth/signup', 'public', { body: z.object({ restaurantName: zName(), ownerName: zName(), phone: zPhone, sampleData: z.boolean().default(false) }), rate: { max: 10, windowSec: 3600 } }, async () => {
-  if (env.mode === 'onprem') throw forbidden('Sign-up is off on a local install');
-  throw forbidden('Sign-up opens in a later milestone');
-});

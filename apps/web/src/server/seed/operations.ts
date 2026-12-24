@@ -66,6 +66,10 @@ export async function seedOperations(ctx: Ctx) {
     const kitchen = await cam('Kitchen line', 'kitchen', 'kitchen', ['people_count', 'head_cover', 'cleaning_activity']);
     await c.db.cameraZone.create({ data: { outletId, cameraId: kitchen.id, kind: 'zone', label: 'Cooking line', polygon: [[20, 150], [620, 150], [620, 470], [20, 470]] } });
     await cam('Store and back door', 'wash', 'store', ['night_pest']);
+    // ---------- One finished promotion ----------
+    const coupon = await c.db.coupon.create({ data: { outletId, code: 'BIRYANI15', kind: 'percent', value: 1500, minBillPaise: 50_000 } });
+    const biryani = await c.db.menuItem.findFirst({ where: { name: 'Chicken Dum Biryani' } });
+    await c.db.instagramPost.create({ data: { outletId, title: 'Weekend Biryani Offer', menuItemId: biryani?.id, caption: 'Weekend plans? Our Hyderabadi dum biryani is ready. Show the code BIRYANI15 when you pay.', hashtags: ['#biryani', '#hyderabadfood', '#DemoBistro'], couponId: coupon.id, status: 'published', publishedAt: c.inSec(-86400 * 2), externalId: 'mock-ig-seed', createdAt: c.inSec(-86400 * 2) } });
     // ---------- Customers who agreed to offers, and some who did not ----------
     for (let i = 0; i < 24; i++) await c.db.customer.create({ data: { outletId, phone: `+9198480${String(10000 + i * 37)}`, name: ['Kiran', 'Divya', 'Suresh', 'Fatima', 'Arjun', 'Neha', 'Rahul', 'Swathi'][i % 8], consentTransactional: true, consentMarketing: i % 3 !== 0, consentAt: c.now(), visits: 1 + (i % 6), lastVisitAt: c.inSec(-86400 * (3 + i * 3)), birthday: i % 5 === 0 ? today.slice(5) : '' } });
   });

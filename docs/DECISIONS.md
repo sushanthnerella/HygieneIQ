@@ -185,3 +185,16 @@ Required agent ADRs during the build:
   - **Privacy:** heads of all detected people are blurred, plus any face found by YuNet (MIT). The web app refuses evidence not marked as blurred. Evidence is deleted after 7 days.
 - **Rationale & Trade-offs:** Occupancy never waits for the slow model. Demo rooms and people are drawn, so nobody's likeness is used. **All accuracy so far is on these drawn scenes. It has not been tested on real CCTV**; expect to tune the limits on site. The head-cover check only recognises light-coloured caps and is labelled experimental.
 - **Verification:** `TC-CAM-01` to `TC-CAM-06`: 26 Python tests, 16 API tests, and 2 browser tests running the real vision service.
+
+### ADR-114: Marketing rules
+- **Timestamp / Milestone:** 2026-12-24 06:25 IST · M9
+- **Decision:** Consent is checked twice, when a campaign is sent and again just before delivery, so a STOP in between still counts. Coupons are counted when the bill is paid, not when tried. The coupon code is added to a caption if the model leaves it out. The Instagram adapter follows Meta's container-then-publish flow.
+- **Rationale & Trade-offs:** The live Instagram adapter needs a public https photo and **has not been run against Meta**.
+- **Verification:** `TC-MKT-01`, `TC-MSG-02`.
+
+### ADR-115: Moving a restaurant between cloud and local PC
+- **Timestamp / Milestone:** 2026-12-24 06:28 IST · M9
+- **Options Considered:** Copying the whole database (would leak other restaurants) vs exporting one restaurant.
+- **Decision:** One file with every record and photo of one restaurant, compressed and locked with a passphrase (AES-256-GCM, scrypt). IDs and the QR secret are kept, so invoices, history and QR signatures stay identical. Bank details are re-encrypted with the new machine's key. Import is all or nothing and refuses a PC that already has a restaurant.
+- **Rationale & Trade-offs:** The two copies do not sync; use one at a time. Printed QR codes contain the web address, so they must be reprinted when the address changes even though their signature stays valid.
+- **Verification:** `TC-PORT-02` compares a hash of every table, file, QR token and bank detail.

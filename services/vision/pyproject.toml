@@ -1,5 +1,5 @@
 [tool.ruff]
-line-length = 240
+line-length = 220
 [tool.ruff.lint]
 select = ["E", "F", "I", "B"]
 [tool.pytest.ini_options]

@@ -48,3 +48,8 @@ Every step taken during the autonomous build, in order, for review. Decisions an
 4. Found and fixed one real mistake: an absolute sharpness limit called plain walls "blurred". Blur is now judged only against the camera's own reference picture.
 5. Built the web side (state machine, overrides, incidents, event review, retention) and the camera screens.
 6. Ran the whole table story in a browser against the real vision service: seat, order, pay, dishes left, cleared, clean.
+
+## M9: Marketing, sign-up, moving
+
+1. Wrote `TC-MKT-01` and `TC-PORT-01..02` first. One test was wrong (it added a manager after exporting) and was corrected to compare with the moment of export.
+2. Built captions, posts, schedule, coupons, campaigns, self-serve sign-up, the encrypted export file and its import command, and a small screen for HygieneIQ staff to switch modules per restaurant.

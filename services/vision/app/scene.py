@@ -63,7 +63,9 @@ def person(img: np.ndarray, x: int, y: int, h: int, seed: int, seated=False, fac
             _shade(img, _capsule(s, foot, (foot[0] + facing * u * 0.45, foot[1] + u * 0.08), u * 0.22, u * 0.17), (30, 30, 34))
     sh = (hip[0] + sway + facing * u * 0.12, hip[1] - u * 2.35)
     torso = np.zeros(s[:2], np.uint8)
-    pts = np.array([(sh[0] - u * 0.98, sh[1] + u * 0.25), (sh[0] - u * 0.5, sh[1] - u * 0.12), (sh[0] + u * 0.5, sh[1] - u * 0.12), (sh[0] + u * 0.98, sh[1] + u * 0.25), (hip[0] + u * 0.74, hip[1] + u * 0.2), (hip[0] - u * 0.74, hip[1] + u * 0.2)], np.int32)
+    outline = [(sh, 0.98, 0.25), (sh, 0.5, -0.12), (hip, 0.74, 0.2)]
+    left, right = [(p[0] - u * dx, p[1] + u * dy) for p, dx, dy in outline], [(p[0] + u * dx, p[1] + u * dy) for p, dx, dy in outline]
+    pts = np.array([left[0], left[1], right[1], right[0], right[2], left[2]], np.int32)
     cv2.fillPoly(torso, [pts], 255, cv2.LINE_AA)
     torso = cv2.threshold(cv2.GaussianBlur(torso, (0, 0), max(0.8, u * 0.16)), 110, 255, cv2.THRESH_BINARY)[1]
     _shade(img, _capsule(s, (sh[0], sh[1]), (sh[0] + facing * u * 0.05, sh[1] - u * 0.45), u * 0.27, u * 0.25), skin)
