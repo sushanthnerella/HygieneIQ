@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { Payslip, Staff } from '@prisma/client';
 import { fixed2, formatPaise } from '@/lib/money';
-import { computePay } from '@/lib/payroll';
-import { addDays, daysBetween, daysInMonth, zonedDayStart } from '@/lib/time';
+import { computePay, countDays } from '@/lib/payroll';
+import { addDays, daysBetween, daysInMonth } from '@/lib/time';
 import { open, staff } from '../api/router';
 import { ctxFor, type Ctx } from '../ctx';
 import { hmac, safeEqual } from '../crypto';
@@ -27,7 +27,7 @@ const zShift = z.object({ name: zName(40), startMin: z.number().int().min(0).max
 staff('POST /shifts', MANAGE, { ...F, body: zShift }, ({ ctx, body }) => ctx.db.shift.create({ data: { ...body, outletId: ctx.outletId } }));
 staff('DELETE /shifts/:id', MANAGE, F, ({ ctx, params }) => ctx.tx(async (c) => { await c.db.shiftAssignment.deleteMany({ where: { shiftId: params.id } }); await c.db.shift.delete({ where: { id: params.id } }); }));
 staff('GET /shifts', MANAGE, F, async ({ ctx, query }) => {
-  const day = zDay.catch(ctx.today()).parse(query.get('day'));
+  const day = zDay.catch(ctx.workDay()).parse(query.get('day'));
   const [shifts, roster, att] = await Promise.all([ctx.db.shift.findMany({ orderBy: { startMin: 'asc' } }), ctx.db.shiftAssignment.findMany({ where: { dayKey: day } }), ctx.db.attendance.findMany({ where: { dayKey: day } })]);
   return { day, shifts, roster, attendance: att };
 });
@@ -44,12 +44,17 @@ staff('PUT /shifts/roster', MANAGE, { ...F, body: z.object({ dayKey: zDay, entri
 }));
 
 // ---------- Attendance ----------
-staff('PUT /attendance', MANAGE, { ...F, body: z.object({ staffId: z.string(), dayKey: zDay, status: z.enum(['present', 'half', 'absent']), overtimeMin: z.number().int().min(0).max(960).default(0) }) }, async ({ ctx, body }) => {
+staff('PUT /attendance', MANAGE, { ...F, body: z.object({ staffId: z.string(), dayKey: zDay, status: z.enum(['present', 'half', 'absent']), overtimeMin: z.number().int().min(0).max(960).default(0), workedMin: z.number().int().min(0).max(1440).nullish() }) }, async ({ ctx, body }) => {
   must(await ctx.db.staff.findUnique({ where: { id: body.staffId } }), 'Staff member not found');
   if (body.dayKey > ctx.today()) throw bad('That day has not happened yet');
-  const { staffId, dayKey, ...d } = body;
+  const { staffId, dayKey, ...rest } = body, d = { ...rest, workedMin: body.workedMin ?? null };
   const old = await ctx.db.attendance.findUnique({ where: { staffId_dayKey: { staffId, dayKey } } });
   const r = await ctx.db.attendance.upsert({ where: { staffId_dayKey: { staffId, dayKey } }, update: d, create: { outletId: ctx.outletId, staffId, dayKey, ...d, source: 'manager' } });
+  // Today's mark also decides who gets orders: present checks them in, absent takes them off shift. Typed hours mean the work is already done.
+  if (dayKey === ctx.workDay()) {
+    if (d.status !== 'absent' && !old?.checkInAt && d.workedMin === null) await ctx.db.attendance.update({ where: { id: r.id }, data: { checkInAt: ctx.now(), source: 'manager' } });
+    if (d.status === 'absent' && r.checkInAt && !r.checkOutAt) await ctx.db.attendance.update({ where: { id: r.id }, data: { checkOutAt: ctx.now() } });
+  }
   if (old && old.status !== d.status) await ctx.audit('attendance.change', 'Attendance', r.id, { status: old.status, dayKey }, { status: d.status });
   ctx.emit({ type: 'staff' });
   return r;
@@ -109,18 +114,15 @@ async function payslipFor(c: Ctx, s: Staff, month: string) {
     c.db.leaveRequest.findMany({ where: { staffId: s.id, status: 'approved', fromDay: { lte: last }, toDay: { gte: first } }, include: { leaveType: true } }),
     c.db.advance.findMany({ where: { staffId: s.id, payrollRunId: null, dayKey: { lte: last } }, orderBy: { createdAt: 'asc' } }),
   ]);
-  const overlap = (l: (typeof leaves)[number]) => daysBetween(l.fromDay > first ? l.fromDay : first, l.toDay < last ? l.toDay : last) + 1;
-  const half = att.filter((a) => a.status === 'half').length;
-  const counts = {
-    daysInMonth: dim, employedDays: s.joiningDate > first ? Math.max(0, daysBetween(s.joiningDate, last) + 1) : dim, presentDays: att.filter((a) => a.status === 'present').length + half / 2,
-    paidLeaveDays: leaves.filter((l) => l.leaveType.paid).reduce((n, l) => n + overlap(l), 0), unpaidLeaveDays: leaves.filter((l) => !l.leaveType.paid).reduce((n, l) => n + overlap(l), 0), absentDays: att.filter((a) => a.status === 'absent').length + half / 2,
-  };
+  const from = s.joiningDate > first ? s.joiningDate : first, to = s.leftOn && s.leftOn < last ? s.leftOn : last;
+  const days = Array.from({ length: Math.max(0, daysBetween(from, to) + 1) }, (_, i) => addDays(from, i));
+  const { hoursWorked, assumedHoursDays, noRecordDays, ...worked } = countDays(days, att, (d) => { const l = leaves.find((x) => x.fromDay <= d && x.toDay >= d); return l ? (l.leaveType.paid ? 'paid' : 'unpaid') : null; });
+  const counts = { daysInMonth: dim, employedDays: days.length, ...worked };
   const r = computePay({
     ...counts, salaryType: s.salaryType as 'monthly', salaryPaise: s.salaryPaise, allowancePaise: s.allowancePaise, overtimeMin: att.reduce((n, a) => n + a.overtimeMin, 0),
-    hoursWorked: att.reduce((n, a) => n + (a.checkInAt && a.checkOutAt ? (a.checkOutAt.getTime() - a.checkInAt.getTime()) / 3_600_000 : 0), 0), advancesPaise: advances.map((a) => a.amountPaise), rules: c.settings.payroll,
+    hoursWorked, advancesPaise: advances.map((a) => a.amountPaise), rules: c.settings.payroll,
   });
-  const recorded = att.length + counts.paidLeaveDays + counts.unpaidLeaveDays;
-  return { ...counts, ...r, salaryPaise: s.salaryPaise, salaryType: s.salaryType, name: s.name, role: s.role, noRecordDays: Math.max(0, counts.employedDays - recorded), advanceIds: advances.slice(0, r.advancesUsed).map((a) => a.id) };
+  return { ...counts, ...r, salaryPaise: s.salaryPaise, salaryType: s.salaryType, name: s.name, role: s.role, noRecordDays, assumedHoursDays: s.salaryType === 'hourly' ? assumedHoursDays : 0, advanceIds: advances.slice(0, r.advancesUsed).map((a) => a.id) };
 }
 type Breakdown = Awaited<ReturnType<typeof payslipFor>>;
 staff('POST /payroll', MANAGE, { ...F, body: z.object({ month: zMonth }) }, ({ ctx, body }) => ctx.tx(async (c) => {
@@ -128,7 +130,8 @@ staff('POST /payroll', MANAGE, { ...F, body: z.object({ month: zMonth }) }, ({ c
   const run = await c.db.payrollRun.upsert({ where: { outletId_month: { outletId: c.outletId, month: body.month } }, update: {}, create: { outletId: c.outletId, month: body.month, createdAt: c.now() } });
   if (run.status === 'final') throw conflict('Payroll for this month is already final');
   await c.db.payslip.deleteMany({ where: { runId: run.id } });
-  for (const s of await c.db.staff.findMany({ where: { active: true } })) {
+  // Everyone who worked here during the month, including people who have since left.
+  for (const s of await c.db.staff.findMany({ where: { OR: [{ active: true }, { leftOn: { gte: `${body.month}-01` } }] } })) {
     if (s.joiningDate > `${body.month}-31`) continue;
     const b = await payslipFor(c, s, body.month);
     await c.db.payslip.create({ data: { outletId: c.outletId, runId: run.id, staffId: s.id, breakdown: b as unknown as object, netPaise: b.netPaise } });
@@ -152,6 +155,8 @@ function payslipPdf(c: Ctx, month: string, b: Breakdown) {
 }
 staff('POST /payroll/:id/finalise', OWNER, F, async ({ ctx, params }) => {
   const run = await ctx.tx(async (c) => {
+    const { month } = must(await c.db.payrollRun.findUnique({ where: { id: params.id } }), 'Payroll not found');
+    if (c.today() < `${month}-${daysInMonth(month)}`) throw conflict('This month is not over yet. Make it final on the last day or later.', 'month_open');
     const r = await c.db.payrollRun.updateMany({ where: { id: params.id, status: 'draft' }, data: { status: 'final', finalAt: c.now() } });
     const run = must(await c.db.payrollRun.findUnique({ where: { id: params.id }, include: { payslips: { include: { staff: true } } } }), 'Payroll not found');
     if (!r.count) throw conflict('Payroll for this month is already final');
@@ -190,17 +195,17 @@ open('GET /public/payslip/:token', 'public', { rate: { max: 30, windowSec: 60 } 
 
 // ---------- Self service and metrics ----------
 staff('GET /me/staff', ANY, F, async ({ ctx }) => {
-  const id = selfId(ctx), month = ctx.today().slice(0, 7);
+  const id = selfId(ctx), month = ctx.workDay().slice(0, 7);
   const [att, requests, payslips, roster] = await Promise.all([
     ctx.db.attendance.findMany({ where: { staffId: id, dayKey: { startsWith: month } }, orderBy: { dayKey: 'desc' } }), ctx.db.leaveRequest.findMany({ where: { staffId: id }, include: { leaveType: true }, orderBy: { createdAt: 'desc' }, take: 20 }),
-    ctx.db.payslip.findMany({ where: { staffId: id, run: { status: 'final' } }, include: { run: true }, orderBy: { run: { month: 'desc' } } }), ctx.db.shiftAssignment.findMany({ where: { staffId: id, dayKey: { gte: ctx.today() } }, include: { shift: true }, orderBy: { dayKey: 'asc' }, take: 14 }),
+    ctx.db.payslip.findMany({ where: { staffId: id, run: { status: 'final' } }, include: { run: true }, orderBy: { run: { month: 'desc' } } }), ctx.db.shiftAssignment.findMany({ where: { staffId: id, dayKey: { gte: ctx.workDay() } }, include: { shift: true }, orderBy: { dayKey: 'asc' }, take: 14 }),
   ]);
-  const today = att.find((a) => a.dayKey === ctx.today());
+  const today = att.find((a) => a.dayKey === ctx.workDay());
   return { onShift: !!today?.checkInAt && !today.checkOutAt, attendance: att, balances: await balances(ctx, id), requests, roster: roster.map((r) => ({ dayKey: r.dayKey, name: r.shift.name, startMin: r.shift.startMin, endMin: r.shift.endMin })), payslips: payslips.map((p) => ({ id: p.id, month: p.run.month, netPaise: p.netPaise })) };
 });
 /** STF-09: attendance, orders served and how fast alerts were accepted. Nothing here comes from cameras. */
 export async function staffMetrics(c: Ctx, from: string, to: string) {
-  const range = { gte: zonedDayStart(from, c.tz), lt: zonedDayStart(addDays(to, 1), c.tz) };
+  const range = c.dayRange(from, to);
   const [people, att, orders, alerts] = await Promise.all([
     c.db.staff.findMany({ where: { active: true }, orderBy: { name: 'asc' } }), c.db.attendance.findMany({ where: { dayKey: { gte: from, lte: to }, status: { not: 'absent' } } }),
     c.db.order.groupBy({ by: ['confirmedByStaffId'], where: { confirmedAt: range, ticket: { status: 'SERVED' } }, _count: true }), c.db.alert.findMany({ where: { kind: 'new_order', ackAt: { not: null }, createdAt: range } }),
@@ -211,6 +216,6 @@ export async function staffMetrics(c: Ctx, from: string, to: string) {
   });
 }
 staff('GET /staff/metrics', MANAGE, F, async ({ ctx, query }) => {
-  const to = zDay.catch(ctx.today()).parse(query.get('to')), from = zDay.catch(addDays(to, -29)).parse(query.get('from'));
+  const to = zDay.catch(ctx.workDay()).parse(query.get('to')), from = zDay.catch(addDays(to, -29)).parse(query.get('from'));
   return { from, to, staff: await staffMetrics(ctx, from, to) };
 });

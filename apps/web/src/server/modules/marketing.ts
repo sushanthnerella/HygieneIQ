@@ -19,17 +19,21 @@ const F = { feature: 'marketing' as const };
 
 // ---------- Coupons (MKT-05) ----------
 const zCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,20}$/, 'Use 3 to 20 letters and digits');
+const worth = (cp: { kind: string; value: number }, subtotal: number) => (cp.kind === 'percent' ? bp(subtotal, cp.value) : cp.value);
 couponHooks.resolve = async (c, code, subtotal) => {
   const cp = await c.db.coupon.findFirst({ where: { code } }), today = c.today();
   if (!cp?.active) throw bad('That coupon code is not valid');
   if ((cp.validFrom && today < cp.validFrom) || (cp.validTo && today > cp.validTo)) throw bad('That coupon is not valid today');
   if (subtotal < cp.minBillPaise) throw bad(`This coupon needs a bill of at least ${formatPaise(cp.minBillPaise)}`);
-  if (cp.maxRedemptions && (await c.db.couponRedemption.count({ where: { couponId: cp.id } })) >= cp.maxRedemptions) throw bad('This coupon has been used up');
-  return { couponId: cp.id, discountPaise: cp.kind === 'percent' ? bp(subtotal, cp.value) : cp.value, reason: `Coupon ${cp.code}` };
+  // Bills that are open with this coupon hold a use, so two tables cannot both take the last one.
+  if (cp.maxRedemptions && (await c.db.couponRedemption.count({ where: { couponId: cp.id } })) + (await c.db.bill.count({ where: { couponId: cp.id, status: 'ISSUED' } })) >= cp.maxRedemptions) throw bad('This coupon has been used up');
+  return { couponId: cp.id, discountPaise: worth(cp, subtotal), reason: `Coupon ${cp.code}` };
 };
 /** Counted when the bill is paid, so tried and abandoned codes do not inflate results. */
 couponHooks.redeemed = async (c, b) => {
-  await c.db.couponRedemption.create({ data: { outletId: c.outletId, couponId: b.couponId!, billId: b.id, discountPaise: b.discountPaise, revenuePaise: b.totalPaise, createdAt: c.now() } });
+  const cp = await c.db.coupon.findUniqueOrThrow({ where: { id: b.couponId! } });
+  // Only the coupon's own share: the same bill can also carry a manager's discount.
+  await c.db.couponRedemption.create({ data: { outletId: c.outletId, couponId: cp.id, billId: b.id, discountPaise: Math.min(b.discountPaise, worth(cp, b.subtotalPaise)), revenuePaise: b.totalPaise, createdAt: c.now() } });
   c.emit({ type: 'marketing' });
 };
 const results = (r: { revenuePaise: number }[]) => ({ redeemed: r.length, revenuePaise: r.reduce((s, x) => s + x.revenuePaise, 0) });

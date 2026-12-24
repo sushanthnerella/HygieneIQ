@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { settlePayment } from '@/server/modules/billing';
 import { runReminders } from '@/server/modules/compliance';
 import { addItem, addDaysISO, dine, dineAndPay, order, prisma, scan, setClock, tenant, type Tenant } from './prd-helpers';
 
@@ -46,11 +47,16 @@ describe('BILL billing, GST, payments', () => {
   it('BILL-05 a share and a full payment together never take more than the bill', async () => {
     const d = await dine(t, w.client, 5, [{ menuItemId: thali, qty: 1 }]), b = (await w.client.post(`/sessions/${d.sessionId}/bill`)).body;
     const { payments } = (await w.client.post(`/bills/${b.id}/split`, { mode: 'equal', ways: 2 })).body;
-    const full = (await d.post('/c/bill/pay')).body;
-    await d.post(`/public/pay/${payments[0].token}`, { result: 'success' }); await d.post(`/public/pay/${full.token}`, { result: 'success' });
+    const full = await d.post('/c/bill/pay'); expect(full.status, 'the whole bill cannot be paid while shares are being collected').toBe(409);
+    for (const p of payments) await d.post(`/public/pay/${p.token}`, { result: 'success' });
     const got = (await prisma.payment.findMany({ where: { billId: b.id, status: 'SUCCESS' } })).reduce((s, p) => s + p.amountPaise, 0);
-    const warned = await prisma.alert.count({ where: { outletId: t.outletId, kind: 'payment_problem' } });
-    expect(got === b.totalPaise || warned > 0, `took ₹${got / 100} for a ₹${b.totalPaise / 100} bill and told nobody`).toBe(true);
+    expect(got).toBe(b.totalPaise); expect(await prisma.bill.findUnique({ where: { id: b.id } })).toMatchObject({ status: 'PAID' });
+  });
+  it('BILL-05 if a gateway still delivers an old payment, the manager is told how much to give back', async () => {
+    const d = await dine(t, w.client, 10, [{ menuItemId: thali, qty: 1 }]), b = (await w.client.post(`/sessions/${d.sessionId}/bill`)).body, old = (await d.post('/c/bill/pay')).body;
+    const { payments } = (await w.client.post(`/bills/${b.id}/split`, { mode: 'equal', ways: 2 })).body; await d.post(`/public/pay/${payments[0].token}`, { result: 'success' });
+    await settlePayment(await t.ctx(), old.id, 'upi', 'late-webhook'); // the first link was opened before the split and paid afterwards
+    expect((await prisma.alert.findMany({ where: { outletId: t.outletId, kind: 'payment_problem' } })).map((a) => a.title).join()).toContain('₹525');
   });
   it('BILL-07 paying closes the session, marks the table for cleaning and asks for feedback', async () => {
     const d = await dine(t, w.client, 6, [{ menuItemId: thali, qty: 1 }]); await d.post('/c/customer', { phone: '9812300001' });
@@ -69,20 +75,29 @@ describe('BILL billing, GST, payments', () => {
     expect((await t.owner.post('/closing', { day: '2027-06-01', openingCashPaise: 0, countedCashPaise: 0 })).status).toBeGreaterThanOrEqual(400);
   });
   it('BILL-08 cash taken after the day was closed is not lost from the cash record', async () => {
-    const x = await tenant('Close House', 3), c = await x.staff('waiter', 'Wali'), i = (await addItem(x, 'Thali', 100)).id; await setClock(x.outletId, '2026-12-10T21:00:00+05:30');
+    const x = await tenant('Close House', 3), c = await x.staff('waiter', 'Wali'), mgr = await x.staff('manager', 'Mina'), i = (await addItem(x, 'Thali', 100)).id; await setClock(x.outletId, '2026-12-10T21:00:00+05:30');
     await dineAndPay(x, c.client, 1, [{ menuItemId: i, qty: 1 }]);
     await x.owner.post('/closing', { openingCashPaise: 0, countedCashPaise: 10_500 });
-    const late = await dineAndPay(x, c.client, 2, [{ menuItemId: i, qty: 1 }]).then(() => true, () => false);
-    const v = (await x.owner.get('/closing')).body, again = await x.owner.post('/closing', { openingCashPaise: 0, countedCashPaise: 21_000 });
-    // Any of these would do: refuse the sale, allow a re-close, or keep the closing in step with the day.
-    expect(!late || again.status === 200 || v.closing.expectedCashPaise === v.summary.byMethod.cash, `closed at ₹${v.closing.expectedCashPaise / 100}, cash taken ₹${v.summary.byMethod.cash / 100}, re-close answers ${again.status}`).toBe(true);
+    expect((await x.owner.get('/closing')).body.stale).toBe(false); await dineAndPay(x, c.client, 2, [{ menuItemId: i, qty: 1 }]);
+    expect((await x.owner.get('/closing')).body.stale, 'the page says the closed figures no longer match').toBe(true);
+    expect((await mgr.client.post('/closing/reopen', { day: '2026-12-10', reason: 'Late table' })).status, 'only the owner').toBe(403);
+    expect((await x.owner.post('/closing/reopen', { day: '2026-12-10', reason: 'Late table' })).status).toBe(200);
+    expect((await x.owner.post('/closing', { openingCashPaise: 0, countedCashPaise: 21_000 })).body).toMatchObject({ expectedCashPaise: 21_000, differencePaise: 0 });
+    expect(await prisma.auditLog.findFirst({ where: { outletId: x.outletId, action: 'closing.reopen' } })).toMatchObject({ before: { countedCashPaise: 10_500 }, after: { reason: 'Late table' } });
+  });
+  it('BILL-08 a table that pays at half past midnight belongs to the evening before', async () => {
+    const x = await tenant('Night Till', 2), c = await x.staff('waiter', 'Wali'), i = (await addItem(x, 'Thali', 100)).id; await setClock(x.outletId, '2026-12-11T00:30:00+05:30'); await dineAndPay(x, c.client, 1, [{ menuItemId: i, qty: 1 }]);
+    const v = (await x.owner.get('/closing')).body; expect(v.dayKey).toBe('2026-12-10'); expect(v.summary.byMethod.cash).toBe(10_500);
+    expect((await x.owner.get('/reports/sales-by-day?from=2026-12-10&to=2026-12-11')).body.rows.map((r: unknown[]) => [r[0], r[1]])).toEqual([['2026-12-10', 1], ['2026-12-11', 0]]);
   });
   it('BILL-08 the GST summary dates a sale by its invoice, not by when it was paid', async () => {
     const x = await tenant('Month House', 2), c = await x.staff('waiter', 'Wali'), i = (await addItem(x, 'Thali', 100)).id; await setClock(x.outletId, '2026-12-31T23:50:00+05:30');
     const d = await dine(x, c.client, 1, [{ menuItemId: i, qty: 1 }]), b = (await c.client.post(`/sessions/${d.sessionId}/bill`)).body;
     await setClock(x.outletId, '2027-01-01T00:10:00+05:30'); await c.client.post(`/bills/${b.id}/pay`, { method: 'cash' });
     const dec = String((await x.owner.get('/reports/gst.csv?from=2026-12-01&to=2026-12-31')).body);
-    expect(dec, 'the December invoice is missing from December’s GST summary').toContain(b.invoiceNo);
+    expect(dec, 'the December invoice is missing from December’s GST summary').toContain(`${b.invoiceNo},2026-12-31,Sale`);
+    expect(String((await x.owner.get('/reports/gst.csv?from=2027-01-01&to=2027-01-31')).body)).not.toContain(b.invoiceNo);
+    await x.owner.post(`/bills/${b.id}/refund`, { reason: 'Cold', method: 'cash' }); expect(String((await x.owner.get('/reports/gst.csv?from=2027-01-01&to=2027-01-31')).body), 'a refund is dated by the refund').toContain(`${b.invoiceNo},2027-01-01,Refund`);
   });
   it('BILL-10 a refund is reversed in the GST summary, audited, and cannot be repeated', async () => {
     const { bill } = await dineAndPay(t, w.client, 7, [{ menuItemId: thali, qty: 1 }]);

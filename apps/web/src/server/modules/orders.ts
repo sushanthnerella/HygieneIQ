@@ -13,9 +13,9 @@ import { printKot } from '../printer';
 import { ANY, CASH, FLOOR, KITCHEN } from '../roles';
 import { zName, zPhone, zText } from '../validate';
 import { alertScope, alertWaiter, isManager, raiseAlert, resolveAlerts } from './alerts';
-import { publicMenu } from './menu';
+import { publicMenu, servedNow } from './menu';
 import { tableFromToken } from './outlet';
-import { setTableState } from './table-state';
+import { LIVE_ORDER, setTableState } from './table-state';
 
 // ---------- Hooks: billing and inventory plug in here without a circular import ----------
 type SessionHook = (c: Ctx, s: TableSession) => Promise<void>;
@@ -28,10 +28,11 @@ export type Line = z.infer<typeof zLine>;
 export interface CartLine extends Line { id: string }
 const cartOf = (s: TableSession) => ((s.cart as { lines?: CartLine[] })?.lines ?? []) as CartLine[];
 
-/** Looks the line up in the live menu. The browser never decides a price. */
-export async function priceLine(c: Ctx, l: Line) {
+/** Looks the line up in the live menu. The browser never decides a price. Guests can only order what is being served now; staff can make exceptions. */
+export async function priceLine(c: Ctx, l: Line, guest = false) {
   const i = must(await c.db.menuItem.findUnique({ where: { id: l.menuItemId }, include: { variants: true, addOns: true } }), 'That dish is no longer on the menu');
   if (!i.available || i.archived) throw conflict(`${i.name} is sold out`, 'sold_out');
+  if (guest && !servedNow(c, i)) throw conflict(`${i.name} is not served at this time`, 'not_now');
   const v = l.variantId ? must(i.variants.find((x) => x.id === l.variantId), 'That size is no longer available') : null;
   if (!v && i.variants.length) throw bad(`Choose a size for ${i.name}`, 'needs_variant');
   const addOns = l.addOnIds.map((id) => must(i.addOns.find((x) => x.id === id), 'That add-on is no longer available'));
@@ -42,11 +43,20 @@ export async function priceLine(c: Ctx, l: Line) {
 }
 
 // ---------- Sessions ----------
+/** A cart nobody has touched for this long, with nothing ordered, belongs to guests who have left. */
+const IDLE_MIN = 30;
 export async function openSession(c: Ctx, tableId: string, extra: Partial<Pick<TableSession, 'covers' | 'waiterStaffId'>> = {}) {
   await c.db.diningTable.update({ where: { id: tableId }, data: { active: true } }); // locks the row so two phones cannot open two sessions
-  const cur = await c.db.tableSession.findFirst({ where: { tableId, status: { not: 'closed' } } });
-  if (cur) return cur;
-  const s = await c.db.tableSession.create({ data: { outletId: c.outletId, tableId, token: randomToken(), cart: { lines: [] }, openedAt: c.now(), ...extra } });
+  const cur = await c.db.tableSession.findFirst({ where: { tableId, status: { not: 'closed' } }, include: { orders: { where: LIVE_ORDER, take: 1 } } });
+  if (cur) {
+    const { orders, ...s } = cur, personal = cartOf(s).length > 0 || !!s.customerId;
+    // Earlier guests who left without ordering must not leave their cart and phone number to the next ones.
+    if (orders.length || !personal || (s.lastActiveAt ?? s.openedAt) >= c.inSec(-IDLE_MIN * 60)) return c.db.tableSession.update({ where: { id: s.id }, data: { lastActiveAt: c.now() } });
+    await c.db.tableSession.update({ where: { id: s.id }, data: { status: 'closed', closedAt: c.now() } });
+    await resolveAlerts(c, { sessionId: s.id });
+    c.emit({ type: 'session', sessionId: s.id });
+  }
+  const s = await c.db.tableSession.create({ data: { outletId: c.outletId, tableId, token: randomToken(), cart: { lines: [] }, openedAt: c.now(), lastActiveAt: c.now(), ...extra } });
   c.emit({ type: 'session', sessionId: s.id });
   return s;
 }
@@ -65,7 +75,8 @@ open('POST /t/:token/session', 'public', { rate: { max: 300, windowSec: 60 } }, 
 });
 
 // ---------- Customer ----------
-const live = (s: { orders: (Order & { items: OrderItem[]; ticket: Ticket | null })[] }) => s.orders.filter((o) => o.status !== 'CANCELLED');
+const isLive = (o: Order & { items: OrderItem[] }) => o.status !== 'CANCELLED' && o.items.some((i) => i.status === 'active');
+const live = (s: { orders: (Order & { items: OrderItem[]; ticket: Ticket | null })[] }) => s.orders.filter(isLive);
 const lineTotal = (i: OrderItem) => (i.status === 'active' ? i.qty * i.unitPricePaise : 0);
 
 export async function sessionView(c: Ctx, id: string) {
@@ -74,7 +85,7 @@ export async function sessionView(c: Ctx, id: string) {
   }), 'Session not found');
   const acked = new Set((await c.db.alert.findMany({ where: { sessionId: id, kind: 'new_order', status: { in: ['acked', 'resolved'] } } })).map((a) => a.orderId));
   const status = (o: (typeof s.orders)[number]) =>
-    o.status === 'CANCELLED' ? 'cancelled' : o.status === 'PENDING_CONFIRMATION' ? (acked.has(o.id) ? 'confirming' : 'placed')
+    !isLive(o) ? 'cancelled' : o.status === 'PENDING_CONFIRMATION' ? (acked.has(o.id) ? 'confirming' : 'placed')
       : o.ticket?.status === 'SERVED' ? 'served' : o.ticket?.status === 'READY' ? 'ready' : 'preparing';
   return {
     ...s, runningTotalPaise: live(s).flatMap((o) => o.items).reduce((t, i) => t + lineTotal(i), 0),
@@ -83,12 +94,14 @@ export async function sessionView(c: Ctx, id: string) {
 }
 open<undefined, CustomerCtx>('GET /c/state', 'customer', {}, async ({ ctx: { c, session } }) => {
   const s = await sessionView(c, session.id);
-  const lines = await Promise.all(cartOf(s).map(async (l) => priceLine(c, l).then((p) => ({ id: l.id, ...p, soldOut: false }), () => null)));
-  const good = lines.filter((l) => l !== null);
+  // A dish that went off the menu stays in view, marked, so the guest can take it out. Hiding it would block the order with no way to fix it.
+  const lines = await Promise.all(cartOf(s).map(async (l) => priceLine(c, l, true).then((p) => ({ id: l.id, ...p, soldOut: false }), async () => ({
+    id: l.id, menuItemId: l.menuItemId, name: (await c.db.menuItem.findUnique({ where: { id: l.menuItemId } }))?.name ?? '', variantName: '', addOns: [], qty: l.qty, unitPricePaise: 0, notes: l.notes, soldOut: true,
+  }))));
   const bill = s.bills[0];
   return {
     outlet: { name: c.outlet.name }, table: s.table ? { number: s.table.number } : null, session: { status: s.status },
-    cart: { lines: good, subtotalPaise: good.reduce((t, l) => t + l.qty * l.unitPricePaise, 0), dropped: lines.length - good.length },
+    cart: { lines, subtotalPaise: lines.reduce((t, l) => t + l.qty * l.unitPricePaise, 0) },
     orders: s.orders, runningTotalPaise: s.runningTotalPaise,
     customer: s.customer ? { phone: `${'•'.repeat(6)}${s.customer.phone.slice(-4)}`, marketing: s.customer.consentMarketing } : null,
     bill: bill ? { status: bill.status, totalPaise: bill.totalPaise } : null, now: c.now(),
@@ -103,13 +116,13 @@ async function editCart(ctx: CustomerCtx, fn: (lines: CartLine[], c: Ctx) => Pro
     assertOpen(s);
     const lines = await fn(cartOf(s), c);
     if (lines.length > 60) throw bad('Too many lines in the cart');
-    await c.db.tableSession.update({ where: { id: s.id }, data: { cart: { lines } as object } });
+    await c.db.tableSession.update({ where: { id: s.id }, data: { cart: { lines } as object, lastActiveAt: c.now() } });
     c.emit({ type: 'session', sessionId: s.id });
   });
 }
 const key = (l: Line) => JSON.stringify([l.menuItemId, l.variantId ?? null, [...l.addOnIds].sort(), l.notes]);
 open<typeof zLine, CustomerCtx>('POST /c/cart', 'customer', { body: zLine }, ({ ctx, body }) => editCart(ctx, async (lines, c) => {
-  await priceLine(c, body);
+  await priceLine(c, body, true);
   const same = lines.find((l) => key(l) === key(body));
   if (same) return lines.map((l) => (l === same ? { ...l, qty: Math.min(50, l.qty + body.qty) } : l));
   return [...lines, { ...body, id: randomToken(6) }];
@@ -132,7 +145,7 @@ export async function placeOrder(c: Ctx, sessionId: string, body: z.infer<typeof
     assertOpen(s);
     if (!cartOf(s).length) throw bad('Your cart is empty', 'empty_cart');
     const lines = [];
-    for (const l of cartOf(s)) lines.push(await priceLine(c, l));
+    for (const l of cartOf(s)) lines.push(await priceLine(c, l, true));
     for (const h of hooks.beforeNewItems) await h(c, s);
     const o = await c.db.order.create({
       data: { outletId: c.outletId, sessionId: s.id, source: 'qr', status: 'PENDING_CONFIRMATION', note: body.note, idempotencyKey, placedAt: c.now(), items: { create: lines.map((l) => ({ ...l, outletId: c.outletId, createdAt: c.now() })) } },
@@ -165,7 +178,7 @@ export async function attachCustomer(c: Ctx, sessionId: string, b: z.infer<typeo
     update: { consentTransactional: true, ...extra, ...yes },
     create: { outletId: c.outletId, phone: b.phone, consentTransactional: true, consentAt: c.now(), ...extra, ...yes },
   });
-  await c.db.tableSession.update({ where: { id: sessionId }, data: { customerId: cu.id } });
+  await c.db.tableSession.update({ where: { id: sessionId }, data: { customerId: cu.id, lastActiveAt: c.now() } });
   c.emit({ type: 'session', sessionId });
   return cu;
 }
@@ -180,7 +193,7 @@ export async function nextNumber(c: Ctx, k: string): Promise<number> {
 }
 async function releaseToKitchen(c: Ctx, orderId: string, s: TableSession) {
   const items = await c.db.orderItem.findMany({ where: { orderId, status: 'active' } });
-  const day = c.today();
+  const day = c.workDay();
   const tk = await c.db.ticket.create({ data: { outletId: c.outletId, orderId, dayKey: day, number: await nextNumber(c, `ticket:${day}`), createdAt: c.now() } });
   for (const h of hooks.onConfirmed) await h(c, items, orderId);
   if (s.tableId) await setTableState(c, s.tableId, 'occupied', 'pos');
@@ -239,7 +252,7 @@ staff('POST /sessions/:id/orders', FLOOR, { body: z.object({ items: z.array(zLin
   addOrder(c, must(await c.db.tableSession.findUnique({ where: { id: params.id } }), 'Session not found'), body.items, 'waiter', body.note)));
 /** BILL-09: takeaway and counter orders have a session without a table. */
 staff('POST /counter-orders', CASH, { body: z.object({ items: z.array(zLine).min(1).max(60), label: zText(60).default('') }) }, ({ ctx, body }) => ctx.tx(async (c) => {
-  const n = await nextNumber(c, `takeaway:${c.today()}`);
+  const n = await nextNumber(c, `takeaway:${c.workDay()}`);
   const s = await c.db.tableSession.create({ data: { outletId: c.outletId, type: 'takeaway', label: body.label || `Takeaway ${n}`, token: randomToken(), covers: 1, cart: { lines: [] }, openedAt: c.now() } });
   return { sessionId: s.id, ...(await addOrder(c, s, body.items, 'counter')) };
 }));
@@ -271,8 +284,12 @@ staff('POST /order-items/:id/void', FLOOR, { body: z.object({ reason: zName(200)
     await c.db.orderItem.update({ where: { id: i.id }, data: { status: 'void', voidReason: body.reason } });
     for (const h of hooks.onVoided) await h(c, [i], i.orderId);
     await c.audit('order.void_item', 'OrderItem', i.id, { name: i.name, qty: i.qty, amountPaise: i.qty * i.unitPricePaise }, { reason: body.reason, approvedBy });
-    if (i.order.ticket && i.order.ticket.status !== 'SERVED' && !(await c.db.orderItem.count({ where: { orderId: i.orderId, status: 'active' } })))
+    if (i.order.ticket && i.order.ticket.status !== 'SERVED' && !(await c.db.orderItem.count({ where: { orderId: i.orderId, status: 'active' } }))) {
       await c.db.ticket.update({ where: { id: i.order.ticket.id }, data: { status: 'CANCELLED' } });
+      await resolveAlerts(c, { orderId: i.orderId, kind: 'order_ready' });
+    }
+    // A takeaway has no table to free, so it ends when nothing is left on it.
+    if (!i.order.session.tableId && !(await c.db.order.count({ where: { sessionId: i.order.sessionId, ...LIVE_ORDER } }))) await c.db.tableSession.update({ where: { id: i.order.sessionId }, data: { status: 'closed', closedAt: c.now() } });
     c.emit({ type: 'order', sessionId: i.order.sessionId });
     c.emit({ type: 'ticket', sessionId: i.order.sessionId });
   });
@@ -309,9 +326,10 @@ staff('POST /tickets/:id/status', ANY, { body: z.object({ status: z.enum(['PREPA
   const s = k.order.session;
   const where = s.table ? `Table ${s.table.number}` : s.label;
   if (body.status === 'READY') {
-    const w = s.waiterStaffId ? await c.db.staff.findUnique({ where: { id: s.waiterStaffId } }) : null;
-    await raiseAlert(c, { kind: 'order_ready', title: `${where}: order ready`, priority: 'high', ringing: true, tableId: s.tableId, sessionId: s.id, orderId: k.orderId, targetStaffId: w?.id ?? null, targetRole: w ? null : s.tableId ? 'manager' : 'cashier' });
-    if (w) await sendMessage(c, { channel: 'push', type: 'waiter_alert', to: w.phone, toName: w.name, vars: { text: `${where}: order ready` }, payload: { tableNumber: s.table?.number } });
+    const a = { kind: 'order_ready', title: `${where}: order ready`, tableId: s.tableId, sessionId: s.id, orderId: k.orderId };
+    // The table's own waiter if still on shift, otherwise a colleague, otherwise the manager; unanswered alerts move on (ORD-04).
+    if (s.table) await alertWaiter(c, { ...a, tableNumber: s.table.number, currentWaiterId: s.waiterStaffId });
+    else await raiseAlert(c, { ...a, priority: 'high', ringing: true, targetRole: 'cashier' });
   }
   if (body.status === 'SERVED') await resolveAlerts(c, { orderId: k.orderId, kind: 'order_ready' });
   c.emit({ type: 'ticket', sessionId: s.id });
@@ -342,7 +360,7 @@ staff('GET /waiter/state', FLOOR, {}, async ({ ctx }) => {
     ctx.db.alert.findMany({ where: { status: { in: ['open', 'acked'] }, ...alertScope(ctx) }, orderBy: { createdAt: 'desc' } }),
     ctx.db.diningTable.findMany({ where: { active: true }, include: { area: true }, orderBy: { number: 'asc' } }),
     ctx.db.tableSession.findMany({ where: { status: { not: 'closed' } }, include: { orders: { include: { items: true, ticket: true } }, bills: { where: { status: { in: ['ISSUED', 'PAID'] } } } } }),
-    sid ? ctx.db.attendance.findUnique({ where: { staffId_dayKey: { staffId: sid, dayKey: ctx.today() } } }) : null,
+    sid ? ctx.db.attendance.findUnique({ where: { staffId_dayKey: { staffId: sid, dayKey: ctx.workDay() } } }) : null,
     sid ? ctx.db.sectionAssignment.findMany({ where: { staffId: sid } }) : [],
   ]);
   const summary = (s: (typeof sessions)[number]) => ({

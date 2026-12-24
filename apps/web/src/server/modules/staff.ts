@@ -10,7 +10,7 @@ import { createOtp } from './auth';
 const roles = ['manager', 'cashier', 'waiter', 'kitchen', 'consultant'] as const;
 const body = z.object({
   name: zName(), role: z.enum(roles), phone: zPhone, joiningDate: z.union([z.literal(''), zDay]), salaryType: z.enum(['monthly', 'daily', 'hourly']),
-  salaryPaise: zPaise, allowancePaise: zPaise, bankDetails: zText(300), isFoodHandler: z.boolean(), active: z.boolean(), pin: zPin,
+  salaryPaise: zPaise, allowancePaise: zPaise, bankDetails: zText(300), isFoodHandler: z.boolean(), active: z.boolean(), leftOn: z.union([z.literal(''), zDay]), pin: zPin,
 });
 type Body = z.infer<typeof body>;
 
@@ -42,6 +42,9 @@ staff('PATCH /staff/:id', MANAGE, { feature: 'staff', body: body.omit({ phone: t
   const old = must(await c.db.staff.findUnique({ where: { id: params.id } }), 'Staff member not found');
   guard(c, old.role, b.role);
   const { pin, bankDetails, ...d } = b;
+  // The last working day decides their final pay. Today, unless the manager says otherwise; cleared if they come back.
+  if (d.active === true) d.leftOn = '';
+  else if (d.active === false && old.active) d.leftOn ||= c.workDay();
   const s = await c.db.staff.update({ where: { id: old.id }, data: { ...d, ...(bankDetails !== undefined ? { bankEnc: bankDetails ? encrypt(bankDetails) : '' } : {}) } });
   await c.db.membership.updateMany({ where: { userId: old.userId! }, data: { role: d.role, active: d.active, ...(pin ? { pinHash: hashSecret(pin) } : {}) } });
   if (d.role && d.role !== old.role) await c.audit('staff.role_change', 'Staff', s.id, { name: old.name, role: old.role }, { name: s.name, role: s.role });
@@ -72,7 +75,7 @@ staff('GET /sections', MANAGE, { feature: 'staff' }, async ({ ctx }) => ({ secti
 /** Private, loopback and link-local addresses count as the restaurant network. */
 export const isLan = (ip: string) => ip === 'local' || /^(::1|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|::ffff:(127|10|192\.168)\.)/.test(ip);
 export async function checkIn(c: Ctx, staffId: string, source: 'self' | 'manager') {
-  const dayKey = c.today();
+  const dayKey = c.workDay();
   const a = await c.db.attendance.upsert({
     where: { staffId_dayKey: { staffId, dayKey } }, update: { checkInAt: undefined, checkOutAt: null, status: 'present' },
     create: { outletId: c.outletId, staffId, dayKey, checkInAt: c.now(), source },
@@ -81,7 +84,7 @@ export async function checkIn(c: Ctx, staffId: string, source: 'self' | 'manager
   c.emit({ type: 'staff' });
 }
 export async function checkOut(c: Ctx, staffId: string) {
-  const a = await c.db.attendance.findUnique({ where: { staffId_dayKey: { staffId, dayKey: c.today() } } });
+  const a = await c.db.attendance.findUnique({ where: { staffId_dayKey: { staffId, dayKey: c.workDay() } } });
   if (!a?.checkInAt || a.checkOutAt) throw conflict('Not checked in');
   await c.db.attendance.update({ where: { id: a.id }, data: { checkOutAt: c.now() } });
   c.emit({ type: 'staff' });

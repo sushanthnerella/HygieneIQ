@@ -13,7 +13,7 @@ import { onDaily, onMinute } from '../schedule';
 import { zDataUrl, zName, zText } from '../validate';
 import { vision } from '../vision-client';
 import { alertWaiter, raiseAlert, resolveAlerts } from './alerts';
-import { setTableState, type TableState } from './table-state';
+import { emptySessions, LIVE_ORDER, setTableState, type TableState } from './table-state';
 import { createTask } from './tasks';
 
 const F = { feature: 'cameras' as const };
@@ -135,7 +135,7 @@ const zIngest = z.object({
 });
 /** Tables this camera's outlet may be asked about; anything else in the message is ignored. */
 async function hasUnpaidOrders(c: Ctx, tableId: string) {
-  return (await c.db.tableSession.count({ where: { tableId, status: { not: 'closed' }, orders: { some: { status: { not: 'CANCELLED' } } } } })) > 0;
+  return (await c.db.tableSession.count({ where: { tableId, status: { not: 'closed' }, orders: { some: LIVE_ORDER } } })) > 0;
 }
 /**
  * CAM-03. The bill decides when a table is finished; the camera decides when it is empty; the vision check decides
@@ -225,7 +225,8 @@ staff('POST /tables/:id/state', FLOOR, { body: z.object({ state: z.enum(['vacant
   if (body.state === 'vacant_clean') {
     await resolveAlerts(c, { tableId: t.id, kind: { in: ['needs_cleaning', 'seated_no_order'] } });
     // A scan that never became an order should not keep the table busy.
-    await c.db.tableSession.updateMany({ where: { tableId: t.id, status: { not: 'closed' } }, data: { status: 'closed', closedAt: c.now() } });
+    const ended = await c.db.tableSession.findMany({ where: emptySessions(t.id), select: { id: true } });
+    for (const { id } of ended) { await c.db.tableSession.update({ where: { id }, data: { status: 'closed', closedAt: c.now() } }); await resolveAlerts(c, { sessionId: id }); c.emit({ type: 'session', sessionId: id }); }
   }
 }));
 staff('GET /cameras/accuracy', MANAGE, F, async ({ ctx }) => {

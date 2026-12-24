@@ -19,7 +19,7 @@ async function load(c: Ctx) {
   const [orders, items, sessions] = await Promise.all([
     c.db.order.findMany({ where: { status: 'CONFIRMED', placedAt: { gte: since, lt: start } }, select: { placedAt: true } }),
     c.db.orderItem.findMany({ where: { status: 'active', order: { status: 'CONFIRMED' }, createdAt: { gte: zonedDayStart(addDays(today, -56), c.tz), lt: start } }, select: { menuItemId: true, qty: true, createdAt: true } }),
-    c.db.tableSession.aggregate({ where: { status: 'closed', openedAt: { gte: since } }, _avg: { covers: true } }),
+    c.db.tableSession.aggregate({ where: { status: 'closed', openedAt: { gte: since }, orders: { some: {} } }, _avg: { covers: true } }),
   ]);
   const grid: HourGrid = new Map();
   for (const o of orders) { const d = dayKey(o.placedAt, c.tz); const g = grid.get(d) ?? Array<number>(24).fill(0); g[localHour(o.placedAt, c.tz)]++; grid.set(d, g); }

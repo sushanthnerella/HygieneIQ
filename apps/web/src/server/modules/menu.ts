@@ -17,12 +17,18 @@ const itemBody = z.object({
   pricePaise: zPaise, gstBp: z.number().int().min(0).max(4000), hsn: zText(10),
   diet: z.enum(['veg', 'nonveg', 'egg']), allergens: z.array(z.enum(ALLERGENS)), tags: z.array(zText(30)).max(10),
   menuPeriods: z.array(zText(30)).max(6), spiceLevel: z.number().int().min(0).max(3), available: z.boolean(), art: zText(20),
-  variants: z.array(z.object({ name: zName(40), pricePaise: zPaise, recipeMult: z.number().min(0.1).max(10).default(1) })).max(8),
-  addOns: z.array(z.object({ name: zName(40), pricePaise: zPaise })).max(20),
+  variants: z.array(z.object({ id: z.string().optional(), name: zName(40), pricePaise: zPaise, recipeMult: z.number().min(0.1).max(10).optional() })).max(8),
+  addOns: z.array(z.object({ id: z.string().optional(), name: zName(40), pricePaise: zPaise })).max(20),
 });
 const full = { variants: { orderBy: { sort: 'asc' as const } }, addOns: true };
 const strs = (v: unknown) => (v ?? []) as string[];
 
+/** Pairs each submitted size or add-on with the saved one it replaces: by ID, else by name. Carts and orders point at these IDs. */
+function pairUp<N extends { id?: string; name: string }, O extends { id: string; name: string }>(next: N[], old: O[]) {
+  const left = new Set(old), take = (f: (o: O) => boolean) => { const o = [...left].find(f); if (o) left.delete(o); return o; };
+  const byId = next.map((n) => (n.id ? take((o) => o.id === n.id) : undefined));
+  return { rows: next.map((n, i) => ({ next: n, old: byId[i] ?? take((o) => o.name.toLowerCase() === n.name.toLowerCase()) })), removed: [...left].map((o) => o.id) };
+}
 async function saveItem(c: Ctx, id: string | null, body: Partial<z.infer<typeof itemBody>>) {
   const { variants, addOns, ...d } = body;
   if (d.categoryId) must(await c.db.category.findUnique({ where: { id: d.categoryId } }), 'Category not found');
@@ -31,12 +37,20 @@ async function saveItem(c: Ctx, id: string | null, body: Partial<z.infer<typeof 
     ? await c.db.menuItem.update({ where: { id }, data: d })
     : await c.db.menuItem.create({ data: { allergens: [], tags: [], menuPeriods: [], gstBp: c.settings.defaultGstBp, ...d, outletId: c.outletId, categoryId: d.categoryId!, name: d.name!, pricePaise: d.pricePaise! } });
   if (variants) {
-    await c.db.variant.deleteMany({ where: { itemId: item.id } });
-    await c.db.variant.createMany({ data: variants.map((v, sort) => ({ ...v, sort, itemId: item.id, outletId: c.outletId })) });
+    const { rows, removed } = pairUp(variants, before?.variants ?? []);
+    await c.db.variant.deleteMany({ where: { id: { in: removed } } });
+    for (const [sort, { next: { id: _, ...v }, old }] of rows.entries()) {
+      if (old) await c.db.variant.update({ where: { id: old.id }, data: { ...v, sort } });
+      else await c.db.variant.create({ data: { ...v, sort, itemId: item.id, outletId: c.outletId } });
+    }
   }
   if (addOns) {
-    await c.db.addOn.deleteMany({ where: { itemId: item.id } });
-    await c.db.addOn.createMany({ data: addOns.map((v) => ({ ...v, itemId: item.id, outletId: c.outletId })) });
+    const { rows, removed } = pairUp(addOns, before?.addOns ?? []);
+    await c.db.addOn.deleteMany({ where: { id: { in: removed } } });
+    for (const { next: { id: _, ...v }, old } of rows) {
+      if (old) await c.db.addOn.update({ where: { id: old.id }, data: v });
+      else await c.db.addOn.create({ data: { ...v, itemId: item.id, outletId: c.outletId } });
+    }
   }
   const after = await c.db.menuItem.findUniqueOrThrow({ where: { id: item.id }, include: full });
   if (before) {
@@ -89,16 +103,19 @@ staff('POST /menu/items/:id/photo', MANAGE, { body: z.object({ dataUrl: zDataUrl
   return { fileId: f.id };
 });
 
+/** MENU-03: dishes with no meal period are always served. */
+export function servedNow(c: Ctx, item: { menuPeriods: unknown }) {
+  const min = localMinutes(c.now(), c.tz), now = c.settings.mealPeriods.filter((p) => min >= p.startMin && min < p.endMin).map((p) => p.key);
+  return !strs(item.menuPeriods).length || strs(item.menuPeriods).some((p) => now.includes(p));
+}
 /** The menu a diner sees right now: current meal period only, sold-out items flagged. */
 export async function publicMenu(c: Ctx) {
-  const min = localMinutes(c.now(), c.tz);
-  const nowPeriods = c.settings.mealPeriods.filter((p) => min >= p.startMin && min < p.endMin).map((p) => p.key);
   const cats = await c.db.category.findMany({
     orderBy: { sort: 'asc' }, include: { items: { where: { archived: false }, orderBy: { createdAt: 'asc' }, include: full } },
   });
   return cats.map((k) => ({
     id: k.id, name: k.name, nameHi: k.nameHi, nameTe: k.nameTe,
-    items: k.items.filter((i) => !strs(i.menuPeriods).length || strs(i.menuPeriods).some((p) => nowPeriods.includes(p))).map((i) => ({
+    items: k.items.filter((i) => servedNow(c, i)).map((i) => ({
       id: i.id, name: i.name, nameHi: i.nameHi, nameTe: i.nameTe, descEn: i.descEn, descHi: i.descHi, descTe: i.descTe,
       pricePaise: i.pricePaise, gstBp: i.gstBp, diet: i.diet, allergens: strs(i.allergens), spiceLevel: i.spiceLevel, art: i.art, photoFileId: i.photoFileId, soldOut: !i.available,
       variants: i.variants.map(({ id, name, pricePaise }) => ({ id, name, pricePaise })), addOns: i.addOns.map(({ id, name, pricePaise }) => ({ id, name, pricePaise })),

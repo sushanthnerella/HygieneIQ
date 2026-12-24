@@ -193,6 +193,7 @@ model TableSession {
   couponId      String?
   cart          Json
   openedAt      DateTime
+  lastActiveAt  DateTime?
   closedAt      DateTime?
   orders        Order[]
   bills         Bill[]
@@ -621,6 +622,7 @@ model Staff {
   role          String
   phone         String
   joiningDate   String              @default("")
+  leftOn        String              @default("")
   salaryType    String              @default("monthly")
   salaryPaise   Int                 @default(0)
   allowancePaise Int                @default(0)
@@ -684,6 +686,7 @@ model Attendance {
   checkInAt   DateTime?
   checkOutAt  DateTime?
   overtimeMin Int       @default(0)
+  workedMin   Int?
   source      String    @default("self")
 
   @@unique([staffId, dayKey])

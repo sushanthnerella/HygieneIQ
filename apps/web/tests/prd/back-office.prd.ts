@@ -69,8 +69,18 @@ describe('STF attendance, leave, payroll', () => {
   });
   it('STF-05 someone who left during the month is paid for the days they worked', async () => {
     const s = await t.staff('waiter', 'Leo', monthly); for (let d = 1; d <= 10; d++) await mark(s, `2026-11-${String(d).padStart(2, '0')}`, 'present');
-    await t.owner.patch(`/staff/${s.id}`, { active: false });
-    expect(await pay(s.id), 'no payslip was made').toBeTruthy();
+    await t.owner.patch(`/staff/${s.id}`, { active: false, leftOn: '2026-11-10' });
+    expect((await pay(s.id))?.netPaise, '10 of 30 days at ₹30,000').toBe(1_000_000);
+    expect(await pay(s.id, '2026-12'), 'nothing for the month after').toBeUndefined();
+  });
+  it('STF-05 someone who came in on a day of unpaid leave is paid for it, and a daily worker is never paid twice for one day', async () => {
+    const s = await t.staff('waiter', 'Kim', monthly); await leave(s, false, '2026-11-12', '2026-11-13'); await mark(s, '2026-11-13', 'present'); expect((await pay(s.id)).netPaise / 100).toBe(29_000);
+    const d = await t.staff('waiter', 'Dan', { salaryType: 'daily', salaryPaise: 80_000, joiningDate: '2025-01-01' }); await leave(d, true, '2026-11-12'); await mark(d, '2026-11-12', 'present'); await mark(d, '2026-11-13', 'present'); expect((await pay(d.id)).netPaise / 100).toBe(1_600);
+  });
+  it('STF-05 the manager can enter hours, and days with no times are counted as 8 hours and flagged', async () => {
+    const s = await t.staff('waiter', 'Hema', { salaryType: 'hourly', salaryPaise: 10_000, joiningDate: '2025-01-01' }); await mark(s, '2026-11-10', 'present'); await mark(s, '2026-11-11', 'half');
+    await t.owner.put('/attendance', { staffId: s.id, dayKey: '2026-11-12', status: 'present', workedMin: 330 }); await mark(s, '2026-11-13', 'absent');
+    const p = await pay(s.id); expect(p.netPaise / 100).toBe((8 + 4 + 5.5) * 100); expect(p.breakdown.assumedHoursDays).toBe(2);
   });
   it('STF-05 hourly staff the manager marked present are paid', async () => {
     const s = await t.staff('waiter', 'Hari', { salaryType: 'hourly', salaryPaise: 10_000, joiningDate: '2025-01-01' }); await mark(s, '2026-11-10', 'present'); await mark(s, '2026-11-11', 'present');
@@ -78,8 +88,7 @@ describe('STF attendance, leave, payroll', () => {
   });
   it('STF-05 payroll cannot be made final before the month is over', async () => {
     const s = await t.staff('waiter', 'Mia', monthly), run = (await t.owner.post('/payroll', { month: '2026-12' })).body; // today is 5 December
-    const net = run.payslips.find((p: { staffId: string }) => p.staffId === s.id).netPaise / 100, r = await t.owner.post(`/payroll/${run.id}/finalise`);
-    expect(r.status === 409 || r.status === 400 || net < 30_000, `on 5 December the full ₹${net} was made final`).toBe(true);
+    expect(run.payslips.some((p: { staffId: string }) => p.staffId === s.id)).toBe(true); expect((await t.owner.post(`/payroll/${run.id}/finalise`)).status).toBe(409);
   });
   it('STF-05 a half day costs half a day, and overtime is paid by the hour', async () => {
     const s = await t.staff('waiter', 'Hal', { ...monthly, salaryPaise: 2_400_000 }); await mark(s, '2026-11-03', 'half'); await t.owner.put('/attendance', { staffId: s.id, dayKey: '2026-11-04', status: 'present', overtimeMin: 120 });

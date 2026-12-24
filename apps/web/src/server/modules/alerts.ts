@@ -16,9 +16,9 @@ export async function resolveAlerts(c: Ctx, where: Prisma.AlertWhereInput) {
   if (r.count) c.emit({ type: 'alert' });
 }
 
-/** Waiters who have checked in today and not checked out. */
+/** Waiters who have checked in for this working day and not checked out. */
 export async function onShiftWaiters(c: Ctx) {
-  const rows = await c.db.attendance.findMany({ where: { dayKey: c.today(), checkInAt: { not: null }, checkOutAt: null, staff: { role: 'waiter', active: true } }, include: { staff: true } });
+  const rows = await c.db.attendance.findMany({ where: { dayKey: c.workDay(), checkInAt: { not: null }, checkOutAt: null, staff: { role: 'waiter', active: true } }, include: { staff: true } });
   return rows.map((r) => r.staff);
 }
 /**

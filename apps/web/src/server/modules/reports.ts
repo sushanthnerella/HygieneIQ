@@ -1,5 +1,5 @@
 import { fixed2, formatPaise } from '@/lib/money';
-import { addDays, dayKey, formatDay, zonedDayStart } from '@/lib/time';
+import { addDays, formatDay, zonedDayStart } from '@/lib/time';
 import { staff } from '../api/router';
 import type { Ctx } from '../ctx';
 import { csvResponse } from '../csv';
@@ -18,7 +18,7 @@ type Cell = string | number;
 /** money columns hold paise; they are formatted on the way out. */
 interface Report { title: string; head: string[]; money: number[]; rows: Cell[][] }
 interface Range { from: string; to: string }
-const within = (c: Ctx, r: Range) => ({ gte: zonedDayStart(r.from, c.tz), lt: zonedDayStart(addDays(r.to, 1), c.tz) });
+const within = (c: Ctx, r: Range) => c.dayRange(r.from, r.to);
 async function soldItems(c: Ctx, r: Range) {
   const lines = await c.db.billLine.groupBy({ by: ['menuItemId'], where: { bill: { paidAt: within(c, r), status: { in: ['PAID', 'REFUNDED'] } } }, _sum: { qty: true, amountPaise: true } });
   const menu = new Map((await c.db.menuItem.findMany({ where: { id: { in: lines.map((l) => l.menuItemId) } }, include: { category: true } })).map((m) => [m.id, m]));
@@ -27,7 +27,7 @@ async function soldItems(c: Ctx, r: Range) {
 const REPORTS: Record<string, (c: Ctx, r: Range) => Promise<Report>> = {
   async 'sales-by-day'(c, r) {
     const { bills, refunds } = await daySummary(c, r.from, r.to), rows: Cell[][] = [];
-    for (let d = r.from; d <= r.to; d = addDays(d, 1)) { const b = bills.filter((x) => dayKey(x.paidAt!, c.tz) === d); rows.push([d, b.length, b.reduce((s, x) => s + x.totalPaise, 0), b.reduce((s, x) => s + x.discountPaise, 0), refunds.filter((x) => dayKey(x.createdAt, c.tz) === d).reduce((s, x) => s + x.amountPaise, 0)]); }
+    for (let d = r.from; d <= r.to; d = addDays(d, 1)) { const b = bills.filter((x) => c.dayOf(x.paidAt!) === d); rows.push([d, b.length, b.reduce((s, x) => s + x.totalPaise, 0), b.reduce((s, x) => s + x.discountPaise, 0), refunds.filter((x) => c.dayOf(x.createdAt) === d).reduce((s, x) => s + x.amountPaise, 0)]); }
     return { title: 'Sales by day', head: ['Day', 'Bills', 'Sales', 'Discounts', 'Refunds'], money: [2, 3, 4], rows };
   },
   async 'sales-by-item'(c, r) { return { title: 'Sales by dish', head: ['Dish', 'Category', 'Sold', 'Sales before tax'], money: [3], rows: (await soldItems(c, r)).map((x) => [x.name, x.category, x.qty, x.paise]) }; },
@@ -43,11 +43,11 @@ const REPORTS: Record<string, (c: Ctx, r: Range) => Promise<Report>> = {
     type B = { payableDays: number; basePaise: number; overtimePaise: number; advancePaise: number; deductions: { paise: number }[] };
     return { title: 'Payroll register (estimate, verify with CA)', head: ['Month', 'Name', 'Payable days', 'Salary', 'Overtime', 'Advance', 'Statutory', 'Net pay', 'Status'], money: [3, 4, 5, 6, 7], rows: runs.flatMap((p) => p.payslips.map((s) => { const b = s.breakdown as unknown as B; return [p.month, s.staff.name, b.payableDays, b.basePaise, b.overtimePaise, b.advancePaise, b.deductions.reduce((x, d) => x + d.paise, 0), s.netPaise, p.status]; })) };
   },
-  async wastage(c, r) { return { title: 'Wastage', head: ['Day', 'Ingredient', 'Quantity', 'Reason', 'Cost'], money: [4], rows: (await c.db.stockMovement.findMany({ where: { type: 'waste', createdAt: within(c, r) }, include: { ingredient: true }, orderBy: { createdAt: 'asc' } })).map((m) => [dayKey(m.createdAt, c.tz), m.ingredient.name, `${m.qty} ${m.ingredient.unit}`, m.reason, Math.round(m.costPaise)]) }; },
-  async feedback(c, r) { return { title: 'Customer feedback', head: ['Day', 'Overall', 'Service', 'Cleanliness', 'Mood', 'Topics', 'Comment'], money: [], rows: (await c.db.feedback.findMany({ where: { submittedAt: within(c, r) }, orderBy: { submittedAt: 'asc' } })).map((f) => [dayKey(f.submittedAt!, c.tz), f.overall ?? '', f.staffRating ?? '', f.cleanliness ?? '', f.comment ? f.sentiment : '', (f.topics as string[]).join(' '), f.comment]) }; },
+  async wastage(c, r) { return { title: 'Wastage', head: ['Day', 'Ingredient', 'Quantity', 'Reason', 'Cost'], money: [4], rows: (await c.db.stockMovement.findMany({ where: { type: 'waste', createdAt: within(c, r) }, include: { ingredient: true }, orderBy: { createdAt: 'asc' } })).map((m) => [c.dayOf(m.createdAt), m.ingredient.name, `${m.qty} ${m.ingredient.unit}`, m.reason, Math.round(m.costPaise)]) }; },
+  async feedback(c, r) { return { title: 'Customer feedback', head: ['Day', 'Overall', 'Service', 'Cleanliness', 'Mood', 'Topics', 'Comment'], money: [], rows: (await c.db.feedback.findMany({ where: { submittedAt: within(c, r) }, orderBy: { submittedAt: 'asc' } })).map((f) => [c.dayOf(f.submittedAt!), f.overall ?? '', f.staffRating ?? '', f.cleanliness ?? '', f.comment ? f.sentiment : '', (f.topics as string[]).join(' '), f.comment]) }; },
   /** CAM-08: how long tables are used, and how long they wait to be cleaned. */
   async 'table-times'(c, r) {
-    const [tables, sessions, ch] = await Promise.all([c.db.diningTable.findMany({ orderBy: { number: 'asc' } }), c.db.tableSession.findMany({ where: { status: 'closed', closedAt: within(c, r), tableId: { not: null } }, select: { tableId: true, openedAt: true, closedAt: true } }), c.db.tableStateChange.findMany({ where: { createdAt: within(c, r) }, orderBy: { createdAt: 'asc' } })]);
+    const [tables, sessions, ch] = await Promise.all([c.db.diningTable.findMany({ orderBy: { number: 'asc' } }), c.db.tableSession.findMany({ where: { status: 'closed', closedAt: within(c, r), tableId: { not: null }, bills: { some: { status: { in: ['PAID', 'REFUNDED'] } } } }, select: { tableId: true, openedAt: true, closedAt: true } }), c.db.tableStateChange.findMany({ where: { createdAt: within(c, r) }, orderBy: { createdAt: 'asc' } })]);
     const avg = (v: number[]) => (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length / 60_000) : '');
     return { title: 'Table times', head: ['Table', 'Parties', 'Average dining minutes', 'Average minutes until cleaned'], money: [], rows: tables.map((t) => {
       const s = sessions.filter((x) => x.tableId === t.id), delays: number[] = []; let since: number | null = null;
@@ -59,7 +59,7 @@ const REPORTS: Record<string, (c: Ctx, r: Range) => Promise<Report>> = {
 staff('GET /reports/:name', MANAGE, {}, async ({ ctx, params, query }) => {
   const [, name, ext] = params.name.match(/^([a-z-]+?)(?:\.(csv|pdf))?$/) ?? [];
   if (!name || !Object.hasOwn(REPORTS, name)) throw notFound('No such report');
-  const to = zDay.parse(query.get('to') ?? ctx.today()), from = zDay.parse(query.get('from') ?? addDays(to, -29));
+  const to = zDay.parse(query.get('to') ?? ctx.workDay()), from = zDay.parse(query.get('from') ?? addDays(to, -29));
   if (from > to) throw bad('The end date is before the start date');
   const r = await REPORTS[name](ctx, { from, to });
   if (ext === 'csv') return csvResponse(`${name}-${from}-to-${to}.csv`, r.head, r.rows.map((x) => x.map((v, i) => (r.money.includes(i) ? fixed2(v as number) : v))));
@@ -74,7 +74,7 @@ staff('GET /reports/:name', MANAGE, {}, async ({ ctx, params, query }) => {
 });
 
 staff('GET /dashboard', CASH, {}, async ({ ctx: c }) => {
-  const day = c.today(), range = within(c, { from: day, to: day }), boss = c.actor!.role !== 'cashier';
+  const day = c.workDay(), range = within(c, { from: day, to: day }), boss = c.actor!.role !== 'cashier';
   const [{ summary: s }, orders, tables, pending, late, waiters, att, fb, covers, tasks] = await Promise.all([
     daySummary(c, day), c.db.order.count({ where: { status: { not: 'CANCELLED' }, placedAt: range } }), c.db.diningTable.groupBy({ by: ['state'], where: { active: true }, _count: true }), c.db.order.count({ where: { status: 'PENDING_CONFIRMATION' } }),
     c.db.ticket.count({ where: { status: { in: ['NEW', 'PREPARING'] }, createdAt: { lt: c.inSec(-60 * c.settings.kdsSlaMin) } } }), onShiftWaiters(c), c.db.attendance.count({ where: { dayKey: day, checkInAt: { not: null }, checkOutAt: null } }),

@@ -15,7 +15,7 @@ import { fileResponse } from '../files';
 import { sendMessage } from '../messaging';
 import { gateway, upiLink, verifyRazorpay } from '../payments';
 import { buildPdf, heading, table } from '../pdf';
-import { CASH, FLOOR, MANAGE } from '../roles';
+import { CASH, FLOOR, MANAGE, OWNER } from '../roles';
 import { zDay, zName, zPaise, zPhone } from '../validate';
 import { raiseAlert, resolveAlerts } from './alerts';
 import { hooks, managerApproval, nextNumber, attachCustomer } from './orders';
@@ -50,11 +50,17 @@ hooks.beforeNewItems.push(async (c, s) => {
 const zDiscount = z.object({ kind: z.enum(['percent', 'flat']), value: z.number().int().min(1).max(100_000_000), reason: zName(200) });
 const zBill = z.object({ discount: zDiscount.optional(), couponCode: z.string().trim().toUpperCase().max(30).optional(), serviceCharge: z.boolean().optional(), pin: z.string().max(10).optional() });
 
+/** What the guests really owe for: confirmed orders, without cancelled items. */
+const billable = <I extends { status: string }>(orders: { status: string; items: I[] }[]) => orders.filter((x) => x.status === 'CONFIRMED').flatMap((x) => x.items).filter((i) => i.status === 'active');
+const sumOf = (items: { qty: number; unitPricePaise: number }[]) => items.reduce((x, i) => x + i.qty * i.unitPricePaise, 0);
+function needsApproval(c: Ctx, d: z.infer<typeof zDiscount>, subtotal: number) {
+  return (d.kind === 'percent' ? d.value : subtotal ? (d.value / subtotal) * 10_000 : 0) > c.settings.discountApprovalBp;
+}
 export async function issueBill(c: Ctx, sessionId: string, o: z.infer<typeof zBill>, approvedBy: string | null) {
   const s = must(await c.db.tableSession.update({ where: { id: sessionId }, data: { status: { set: 'billing' } }, include: { orders: { include: { items: true } } } }));
   if (s.closedAt) throw conflict('This bill is already closed');
   if (s.orders.some((x) => x.status === 'PENDING_CONFIRMATION')) throw conflict('Confirm or reject the waiting order first');
-  const items = s.orders.filter((x) => x.status === 'CONFIRMED').flatMap((x) => x.items).filter((i) => i.status === 'active');
+  const items = billable(s.orders);
   if (!items.length) throw bad('There is nothing to bill yet');
   const old = await issuedFor(c, s.id);
   if (old && !o.discount && !o.couponCode && o.serviceCharge === undefined) return old;
@@ -72,32 +78,32 @@ export async function issueBill(c: Ctx, sessionId: string, o: z.infer<typeof zBi
   const all = [...lines.values()];
   const subtotal = all.reduce((x, l) => x + l.amountPaise, 0);
   let discountPaise = 0, discountReason = '', couponId: string | null = null;
+  // Checked again here, on the amount being billed, in case the order changed since the PIN was typed.
+  if (o.discount && !approvedBy && needsApproval(c, o.discount, subtotal)) throw forbidden('A manager PIN is needed for this');
   if (o.discount) { discountPaise = o.discount.kind === 'percent' ? bp(subtotal, o.discount.value) : o.discount.value; discountReason = o.discount.reason; }
   if (o.couponCode) {
     if (!couponHooks.resolve) throw bad('Coupons are not available');
     const cp = await couponHooks.resolve(c, o.couponCode, subtotal);
     discountPaise += cp.discountPaise; couponId = cp.couponId; discountReason = [discountReason, cp.reason].filter(Boolean).join('; ');
   }
-  const { breakup, ...sums } = computeBill(all, { discountPaise, serviceChargeBp: o.serviceCharge === false ? 0 : c.settings.serviceChargeBp });
+  // Changing one thing on a bill keeps the rest of it: the items are the same, or the old bill would already be gone.
+  if (old && !o.discount && !o.couponCode) { discountPaise = old.discountPaise; discountReason = old.discountReason; couponId = old.couponId; }
+  const serviceCharge = o.serviceCharge ?? !(old && !old.serviceChargePaise);
+  const { breakup, ...sums } = computeBill(all, { discountPaise, serviceChargeBp: serviceCharge ? c.settings.serviceChargeBp : 0 });
   const day = c.today();
   const fy = financialYear(day);
   const seq = await nextNumber(c, `invoice:${fy}`);
   const b = await c.db.bill.create({
     data: { outletId: c.outletId, sessionId: s.id, invoiceNo: `${fy}/${String(seq).padStart(5, '0')}`, fy, seq, ...sums, discountReason, couponId, taxBreakup: breakup as unknown as object, issuedAt: c.now(), lines: { create: all.map((l) => ({ ...l, outletId: c.outletId })) } },
   });
-  if (o.discount) await c.audit('bill.discount', 'Bill', b.id, { subtotalPaise: subtotal }, { discountPaise: sums.discountPaise, reason: discountReason, approvedBy: approvedBy ?? c.actor?.name });
+  if (o.discount || o.couponCode) await c.audit('bill.discount', 'Bill', b.id, { subtotalPaise: subtotal }, { discountPaise: sums.discountPaise, reason: discountReason, approvedBy: approvedBy ?? c.actor?.name });
   await resolveAlerts(c, { sessionId: s.id, kind: 'request_bill' });
   c.emit({ type: 'bill', sessionId: s.id });
   return (await loadBill(c, b.id))!;
 }
 staff('POST /sessions/:id/bill', FLOOR, { body: zBill }, async ({ ctx, params, body }) => {
-  const s = must(await ctx.db.tableSession.findUnique({ where: { id: params.id }, include: { orders: { include: { items: { where: { status: 'active' } } } } } }), 'Session not found');
-  let approvedBy: string | null = null;
-  if (body.discount) {
-    const sub = s.orders.flatMap((o) => o.items).reduce((x, i) => x + i.qty * i.unitPricePaise, 0);
-    const pct = body.discount.kind === 'percent' ? body.discount.value : sub ? (body.discount.value / sub) * 10_000 : 0;
-    if (pct > ctx.settings.discountApprovalBp) approvedBy = await managerApproval(ctx, body.pin);
-  }
+  const s = must(await ctx.db.tableSession.findUnique({ where: { id: params.id }, include: { orders: { include: { items: true } } } }), 'Session not found');
+  const approvedBy = body.discount && needsApproval(ctx, body.discount, sumOf(billable(s.orders))) ? await managerApproval(ctx, body.pin) : null;
   return ctx.tx((c) => issueBill(c, params.id, body, approvedBy));
 });
 
@@ -147,9 +153,9 @@ export function billPdf(c: Ctx, b: FullBill): Promise<Buffer> {
   }, { size: [250, 330 + b.lines.length * 28 + (b.taxBreakup as unknown[]).length * 22], margin: 12 });
 }
 staff('GET /bills', CASH, {}, async ({ ctx, query }) => {
-  const day = zDay.catch(ctx.today()).parse(query.get('day'));
+  const day = zDay.catch(ctx.workDay()).parse(query.get('day'));
   return {
-    day, bills: await ctx.db.bill.findMany({ where: { issuedAt: { gte: zonedDayStart(day, ctx.tz), lt: zonedDayStart(addDays(day, 1), ctx.tz) } }, orderBy: { seq: 'desc' }, include: { payments: true, session: { include: { table: true } } } }),
+    day, bills: await ctx.db.bill.findMany({ where: { issuedAt: ctx.dayRange(day) }, orderBy: { seq: 'desc' }, include: { payments: true, session: { include: { table: true } } } }),
   };
 });
 staff('GET /bills/:id', FLOOR, {}, async ({ ctx, params }) => billView(ctx, must(await loadBill(ctx, params.id), 'Bill not found')));
@@ -195,11 +201,13 @@ open<typeof zWa, CustomerCtx>('POST /c/bill/whatsapp', 'customer', { body: zWa }
     await sendBill(c, b, body.phone);
   });
 });
+const isShare = (p: Payment) => p.method === 'split' && ['PENDING', 'FAILED'].includes(p.status);
 /** Starts a payment for whatever is still owed, replacing earlier unfinished attempts. */
 async function startPayment(c0: Ctx, billId: string, amount?: number, label = '') {
   const p = await c0.tx(async (c) => {
     const b = must(await loadBill(c, billId), 'Bill not found');
     if (b.status !== 'ISSUED') throw conflict(b.status === 'PAID' ? 'This bill is already paid' : 'This bill was replaced. Reload to see the new one.');
+    if (b.payments.some(isShare)) throw conflict('This bill is being paid in shares. Pay your share instead.', 'split');
     await c.db.payment.updateMany({ where: { billId, status: 'PENDING', method: 'upi' }, data: { status: 'CANCELLED' } });
     return c.db.payment.create({ data: { outletId: c.outletId, billId, method: 'upi', amountPaise: amount ?? b.totalPaise - paidOf(b), token: randomToken(), label, provider: gateway().name, createdAt: c.now() } });
   });
@@ -229,18 +237,24 @@ export async function settlePayment(ctx: Ctx, paymentId: string, method?: string
       await raiseAlert(c, { kind: 'payment_problem', title: `Payment of ${formatPaise(p.amountPaise)} arrived for a ${b.status.toLowerCase()} bill (${b.invoiceNo}). Refund it.`, targetRole: 'manager', priority: 'high', sessionId: b.sessionId });
       return;
     }
-    if (paidOf(b) >= b.totalPaise) await closeBill(c, b);
+    // A gateway can still deliver a payment for a link that was opened before the bill was split or paid another way.
+    const extra = paidOf(b) - b.totalPaise;
+    if (extra > 0) await raiseAlert(c, { kind: 'payment_problem', title: `${formatPaise(extra)} too much was paid on bill ${b.invoiceNo}. Give it back to the guest.`, targetRole: 'manager', priority: 'high', sessionId: b.sessionId });
+    if (extra >= 0) await closeBill(c, b);
     c.emit({ type: 'bill', sessionId: b.sessionId });
   });
 }
 async function closeBill(c: Ctx, b: FullBill) {
-  await c.db.payment.updateMany({ where: { billId: b.id, status: 'PENDING' }, data: { status: 'CANCELLED' } });
+  await c.db.payment.updateMany({ where: { billId: b.id, status: { in: ['PENDING', 'FAILED'] } }, data: { status: 'CANCELLED' } });
   const paid = await c.db.bill.update({ where: { id: b.id }, data: { status: 'PAID', paidAt: c.now() } });
   await c.db.tableSession.update({ where: { id: b.sessionId }, data: { status: 'closed', closedAt: c.now() } });
   await resolveAlerts(c, { sessionId: b.sessionId });
   if (b.session.tableId) await setTableState(c, b.session.tableId, 'vacated_needs_cleaning', 'pos');
   if (b.session.customerId) await c.db.customer.update({ where: { id: b.session.customerId }, data: { visits: { increment: 1 }, lastVisitAt: c.now() } });
   if (b.couponId) await couponHooks.redeemed?.(c, paid);
+  const cu = b.session.customer;
+  // "We will send your bill to ..." on the guest's phone. Not sent twice if they already asked for it.
+  if (cu?.consentTransactional && !(await c.db.message.findFirst({ where: { type: 'bill', recipient: cu.phone, link: billUrl(c, b.id) } }))) await sendBill(c, b, cu.phone, cu.name);
   for (const h of paidHooks) await h(c, b);
   c.emit({ type: 'bill', sessionId: b.sessionId });
 }
@@ -281,7 +295,7 @@ staff('POST /bills/:id/split', FLOOR, { body: z.discriminatedUnion('mode', [z.ob
 });
 staff('POST /payments/:id/collect', FLOOR, { body: z.object({ method: z.enum(['cash', 'card', 'upi']) }) }, async ({ ctx, params, body }) => {
   const p = must(await ctx.db.payment.findUnique({ where: { id: params.id } }), 'Payment not found');
-  if (p.status !== 'PENDING') throw conflict('This share is already settled');
+  if (!isShare(p)) throw conflict('This share is already settled');
   await settlePayment(ctx, p.id, body.method);
   await ctx.audit('bill.payment', 'Bill', p.billId, undefined, { method: body.method, amountPaise: p.amountPaise, label: p.label });
 });
@@ -333,8 +347,9 @@ staff('POST /bills/:id/refund', MANAGE, { body: z.object({ reason: zName(200), m
 }));
 
 // ---------- Daily closing and GST ----------
+/** Takings by working day, on the day the money came in. The GST summary below goes by invoice date instead. */
 export async function daySummary(c: Ctx, from: string, to = from) {
-  const range = { gte: zonedDayStart(from, c.tz), lt: zonedDayStart(addDays(to, 1), c.tz) };
+  const range = c.dayRange(from, to);
   const [bills, refunds] = await Promise.all([
     c.db.bill.findMany({ where: { paidAt: range, status: { in: ['PAID', 'REFUNDED'] } }, include: { payments: { where: { status: 'SUCCESS' } } }, orderBy: { seq: 'asc' } }),
     c.db.refund.findMany({ where: { createdAt: range }, include: { bill: true }, orderBy: { createdAt: 'asc' } }),
@@ -351,28 +366,42 @@ export async function daySummary(c: Ctx, from: string, to = from) {
     },
   };
 }
+type Summary = Awaited<ReturnType<typeof daySummary>>['summary'];
+const drawer = (openingPaise: number, s: Summary) => openingPaise + s.byMethod.cash - s.cashRefundPaise;
 staff('GET /closing', CASH, {}, async ({ ctx, query }) => {
-  const day = zDay.catch(ctx.today()).parse(query.get('day'));
+  const day = zDay.catch(ctx.workDay()).parse(query.get('day'));
   const { summary } = await daySummary(ctx, day);
   const [closing, history, openBills] = await Promise.all([ctx.db.dailyClosing.findFirst({ where: { dayKey: day } }), ctx.db.dailyClosing.findMany({ orderBy: { dayKey: 'desc' }, take: 14 }), ctx.db.tableSession.count({ where: { status: { not: 'closed' }, orders: { some: {} } } })]);
-  return { dayKey: day, summary, closing, history, openBills };
+  // Late tables and refunds change a day that was already counted; the owner can then reopen it.
+  const was = closing?.summary as { grossPaise: number; refundPaise: number } | undefined;
+  const stale = !!closing && !!was && (closing.expectedCashPaise !== drawer(closing.openingCashPaise, summary) || was.grossPaise !== summary.grossPaise || was.refundPaise !== summary.refundPaise);
+  return { dayKey: day, summary, closing, stale, history, openBills };
 });
 staff('POST /closing', CASH, { body: z.object({ day: zDay.optional(), openingCashPaise: zPaise, countedCashPaise: zPaise }) }, ({ ctx, body }) => ctx.tx(async (c) => {
-  const day = body.day ?? c.today();
+  const day = body.day ?? c.workDay();
+  if (day > c.workDay()) throw bad('That day has not happened yet');
   if (await c.db.dailyClosing.findFirst({ where: { dayKey: day } })) throw conflict('This day is already closed');
   const { summary } = await daySummary(c, day);
-  const expected = body.openingCashPaise + summary.byMethod.cash - summary.cashRefundPaise;
+  const expected = drawer(body.openingCashPaise, summary);
   const r = await c.db.dailyClosing.create({ data: { outletId: c.outletId, dayKey: day, openingCashPaise: body.openingCashPaise, countedCashPaise: body.countedCashPaise, expectedCashPaise: expected, differencePaise: body.countedCashPaise - expected, summary, closedById: c.actor!.userId, createdAt: c.now() } });
   await c.audit('closing', 'DailyClosing', r.id, undefined, { day, expected, counted: body.countedCashPaise });
   return r;
+}));
+
+staff('POST /closing/reopen', OWNER, { body: z.object({ day: zDay, reason: zName(200) }) }, ({ ctx, body }) => ctx.tx(async (c) => {
+  const r = must(await c.db.dailyClosing.findFirst({ where: { dayKey: body.day } }), 'This day is not closed');
+  await c.audit('closing.reopen', 'DailyClosing', r.id, { day: r.dayKey, openingCashPaise: r.openingCashPaise, countedCashPaise: r.countedCashPaise, expectedCashPaise: r.expectedCashPaise, differencePaise: r.differencePaise }, { reason: body.reason });
+  await c.db.dailyClosing.delete({ where: { id: r.id } });
 }));
 
 const GST_HEAD = ['Invoice', 'Date', 'Type', 'GST %', 'Taxable', 'CGST', 'SGST', 'Tax total'];
 async function gstRows(c: Ctx, q: URLSearchParams) {
   const from = zDay.parse(q.get('from') ?? c.today()), to = zDay.parse(q.get('to') ?? from);
   if (to < from) throw bad('The end date is before the start date');
-  const { bills, refunds } = await daySummary(c, from, to);
-  const rows = [...bills.map((b) => ({ b, sign: 1, at: b.paidAt! })), ...refunds.map((r) => ({ b: r.bill, sign: -1, at: r.createdAt }))].flatMap(({ b, sign, at }) =>
+  const range = { gte: zonedDayStart(from, c.tz), lt: zonedDayStart(addDays(to, 1), c.tz) };
+  // A sale belongs to the tax period of its invoice, whenever it was paid; a refund to the day it was given.
+  const [bills, refunds] = await Promise.all([c.db.bill.findMany({ where: { issuedAt: range, status: { in: ['PAID', 'REFUNDED'] } }, orderBy: { seq: 'asc' } }), c.db.refund.findMany({ where: { createdAt: range }, include: { bill: true }, orderBy: { createdAt: 'asc' } })]);
+  const rows = [...bills.map((b) => ({ b, sign: 1, at: b.issuedAt })), ...refunds.map((r) => ({ b: r.bill, sign: -1, at: r.createdAt }))].flatMap(({ b, sign, at }) =>
     (b.taxBreakup as unknown as TaxRow[]).map((r) => ({ invoice: b.invoiceNo, date: dayKey(at, c.tz), type: sign > 0 ? 'Sale' : 'Refund', gstBp: r.gstBp, taxable: sign * r.taxablePaise, cgst: sign * r.cgstPaise, sgst: sign * r.sgstPaise })));
   const total = (k: 'taxable' | 'cgst' | 'sgst') => rows.reduce((s, r) => s + r[k], 0);
   return { from, to, rows, total };

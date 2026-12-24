@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ComplianceDocument } from '@prisma/client';
-import { addDays, dayKey, daysBetween, formatDateTime, formatDay, localMinutes, weekday, zonedDayStart } from '@/lib/time';
+import { addDays, dayKey, daysBetween, formatDateTime, formatDay, weekday, zonedDayStart } from '@/lib/time';
 import { DOC_TYPES, docTypes, readCertificate, type DocType } from '../ai/ocr';
 import { staff } from '../api/router';
 import type { Ctx } from '../ctx';
@@ -107,7 +107,7 @@ const mondayOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7));
 const runKey = (t: { cadence: string }, day: string) => (t.cadence === 'weekly' ? mondayOf(day) : day);
 const zAnswer = z.object({ ok: z.boolean().optional(), value: z.number().min(-100).max(300).optional(), note: zText(300).optional(), photo: zDataUrl.optional() });
 staff('GET /checklists', ANY, { feature: 'compliance' }, async ({ ctx }) => {
-  const day = ctx.today(), min = localMinutes(ctx.now(), ctx.tz);
+  const day = ctx.workDay(), min = ctx.workMinutes();
   const ts = await ctx.db.checklistTemplate.findMany({ where: { active: true }, orderBy: { dueMin: 'asc' } });
   const runs = await ctx.db.checklistRun.findMany({ where: { dayKey: { in: [day, mondayOf(day)] } } });
   const history = await ctx.db.checklistRun.findMany({ orderBy: { submittedAt: 'desc' }, take: 30, include: { template: true } });
@@ -119,7 +119,7 @@ staff('GET /checklists', ANY, { feature: 'compliance' }, async ({ ctx }) => {
 staff('POST /checklists/:id/run', ANY, { feature: 'compliance', body: z.object({ answers: z.record(z.string(), zAnswer), clientTime: zText(40).default('') }) }, async ({ ctx, params, body }) => {
   const t = must(await ctx.db.checklistTemplate.findUnique({ where: { id: params.id } }), 'Checklist not found');
   const items = t.items as unknown as CheckItem[];
-  const day = ctx.today(), key = runKey(t, day);
+  const day = ctx.workDay(), key = runKey(t, day);
   if (await ctx.db.checklistRun.findFirst({ where: { templateId: t.id, dayKey: key } })) throw conflict('This checklist is already done');
   const failed: { item: CheckItem; why: string }[] = [];
   const saved: Record<string, object> = {};
@@ -135,7 +135,7 @@ staff('POST /checklists/:id/run', ANY, { feature: 'compliance', body: z.object({
     // The time is the server's. What the phone claimed is kept beside it but never used.
     const now = c.now();
     const wrongDay = t.cadence === 'weekly' && t.weekday !== null && weekday(day) !== t.weekday;
-    const late = wrongDay || localMinutes(now, c.tz) > t.dueMin + t.graceMin;
+    const late = wrongDay || c.workMinutes() > t.dueMin + t.graceMin;
     const r = await c.db.checklistRun.create({ data: { outletId: c.outletId, templateId: t.id, dayKey: key, answers: saved, clientTime: body.clientTime, submittedAt: now, late, failed: failed.length, staffId: c.actor!.staffId, staffName: c.actor!.name } });
     for (const f of failed) await createTask(c, { title: `${f.item.type === 'temp' ? `${f.item.label.replace(' (°C)', '')} is out of range` : `Fix: ${f.item.label}`}`, detail: `${t.name}: ${f.why}`, source: 'checklist', sourceId: r.id, severity: f.item.type === 'temp' ? 'high' : 'medium' });
     c.emit({ type: 'compliance' });
@@ -215,14 +215,14 @@ export async function readiness(c: Ctx) {
   parts.push({ key: 'staff', label: 'Staff medical certificates', points: handlers.length ? Math.round((15 * (handlers.length - missing.length)) / handlers.length) : 15, max: 15 });
 
   const ts = await c.db.checklistTemplate.findMany({ where: { active: true, cadence: 'daily' } });
-  const from = addDays(today, -6), born = dayKey(c.outlet.createdAt, c.tz);
+  const work = c.workDay(), from = addDays(work, -6), born = dayKey(c.outlet.createdAt, c.tz);
   const runs = await c.db.checklistRun.findMany({ where: { dayKey: { gte: from }, templateId: { in: ts.map((t) => t.id) } } });
-  const min = localMinutes(c.now(), c.tz);
+  const min = c.workMinutes();
   let due = 0, got = 0, missed = 0, late = 0;
-  const first = runs.map((r) => r.dayKey).sort()[0] ?? today;
-  for (let d = [from, born < first ? born : first].sort()[1]; d <= today; d = addDays(d, 1)) for (const t of ts) {
+  const first = runs.map((r) => r.dayKey).sort()[0] ?? work;
+  for (let d = [from, born < first ? born : first].sort()[1]; d <= work; d = addDays(d, 1)) for (const t of ts) {
     const r = runs.find((x) => x.templateId === t.id && x.dayKey === d);
-    if (!r && d === today && min <= t.dueMin + t.graceMin) continue;
+    if (!r && d === work && min <= t.dueMin + t.graceMin) continue;
     due++;
     if (!r) missed++; else if (r.late) { late++; got += 0.5; } else got++;
   }

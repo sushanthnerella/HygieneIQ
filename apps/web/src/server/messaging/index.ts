@@ -73,9 +73,15 @@ async function dispatch(): Promise<number> {
   return sent;
 }
 
+const STOP = /^(stop|unsubscribe|opt-?out|बंद|ఆపు|ఆపండి)$/i;
+/** A short message that starts with or is about stopping: "STOP ALL", "please stop", "opt out". When unsure, stop. */
+export function isStop(text: string): boolean {
+  const w = text.trim().replace(/opt out/i, 'optout').split(/[\s.,!]+/).filter(Boolean);
+  return (w.length <= 5 && STOP.test(w[0] ?? '')) || (w.length <= 3 && w.some((x) => STOP.test(x)));
+}
 /** "STOP" from a customer switches marketing off at once; transactional messages (bills) continue. */
 export async function handleInbound(c: Ctx, from: string, text: string) {
-  if (!/^\s*(stop|unsubscribe|बंद|ఆపు)\s*[.!]?\s*$/i.test(text)) return { optedOut: false };
+  if (!isStop(text)) return { optedOut: false };
   const r = await c.db.customer.updateMany({ where: { phone: normalPhone(from) }, data: { consentMarketing: false, optedOutAt: c.now() } });
   if (r.count) await c.audit('consent.opt_out', 'Customer', normalPhone(from));
   return { optedOut: r.count > 0 };

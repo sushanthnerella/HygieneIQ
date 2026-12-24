@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-export const zPhone = z.string().transform((s) => s.replace(/[\s-]/g, '')).transform((s) => (/^\d{10}$/.test(s) ? `+91${s}` : s))
-  .refine((s) => /^\+[1-9]\d{9,14}$/.test(s), 'Enter a valid mobile number');
+export const zPhone = z.string().transform((s) => s.replace(/[\s-]/g, '')).transform((s) => (/^0?\d{10}$/.test(s) ? `+91${s.slice(-10)}` : /^91\d{10}$/.test(s) ? `+${s}` : s))
+  .refine((s) => (s.startsWith('+91') ? /^\+91[6-9]\d{9}$/ : /^\+[1-9]\d{9,14}$/).test(s), 'Enter a valid mobile number');
 export const zGstin = z.string().trim().toUpperCase().refine((s) => s === '' || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(s), 'GSTIN should look like 36ABCDE1234F1Z5');
 export const zFssai = z.string().trim().refine((s) => s === '' || /^\d{14}$/.test(s), 'FSSAI number has 14 digits');
 export const zPaise = z.number().int().min(0).max(100_000_000);

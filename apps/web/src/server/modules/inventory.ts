@@ -36,13 +36,18 @@ export async function deduct(c: Ctx, ing: Ingredient, need: number, orderId: str
   // The kitchen had it even if the records did not: note the gap, never block the order.
   if (left > 0.0001) await c.db.stockMovement.create({ data: { outletId: c.outletId, ingredientId: ing.id, type: 'short', qty: left, reason: 'not enough recorded stock', orderId, createdAt: c.now() } });
 }
-hooks.onConfirmed.push(async (c, items, orderId) => {
-  if (!c.features.inventory) return;
+/** Ingredient quantities these dishes use, by their recipes. */
+async function needsOf(c: Ctx, items: { menuItemId: string; variantId: string | null; qty: number }[]) {
   const needs = new Map<string, number>();
   for (const i of items) {
     const [lines, v] = await Promise.all([c.db.recipeLine.findMany({ where: { itemId: i.menuItemId } }), i.variantId ? c.db.variant.findUnique({ where: { id: i.variantId } }) : null]);
     for (const l of lines) needs.set(l.ingredientId, (needs.get(l.ingredientId) ?? 0) + l.qty * i.qty * (v?.recipeMult ?? 1));
   }
+  return needs;
+}
+hooks.onConfirmed.push(async (c, items, orderId) => {
+  if (!c.features.inventory) return;
+  const needs = await needsOf(c, items);
   for (const [id, need] of needs) await deduct(c, await c.db.ingredient.findUniqueOrThrow({ where: { id } }), need, orderId);
   if (needs.size) c.emit({ type: 'inventory' });
 });
@@ -50,17 +55,18 @@ hooks.onConfirmed.push(async (c, items, orderId) => {
 hooks.onVoided.push(async (c, items, orderId) => {
   const tk = await c.db.ticket.findFirst({ where: { orderId } });
   if (tk?.status !== 'NEW') return;
-  for (const i of items) {
-    const v = i.variantId ? await c.db.variant.findUnique({ where: { id: i.variantId } }) : null;
-    for (const l of await c.db.recipeLine.findMany({ where: { itemId: i.menuItemId } })) {
-      let back = l.qty * i.qty * (v?.recipeMult ?? 1);
-      for (const m of await c.db.stockMovement.findMany({ where: { orderId, ingredientId: l.ingredientId, type: 'out' }, orderBy: { createdAt: 'desc' } })) {
-        const n = Math.min(back, m.qty);
-        if (n <= 0 || !m.batchId) continue;
-        back -= n;
-        await c.db.stockBatch.update({ where: { id: m.batchId }, data: { qtyLeft: { increment: n } } });
-        await c.db.stockMovement.create({ data: { outletId: c.outletId, ingredientId: l.ingredientId, batchId: m.batchId, type: 'in', qty: n, reason: 'cancelled before cooking', costPaise: 0, orderId, createdAt: c.now() } });
-      }
+  // Give back only what the dishes still on the order no longer need, and never more than was really taken from each batch.
+  const still = await needsOf(c, await c.db.orderItem.findMany({ where: { orderId, status: 'active' } }));
+  for (const ingredientId of (await needsOf(c, items)).keys()) {
+    const taken = new Map<string, number>();
+    for (const m of await c.db.stockMovement.findMany({ where: { orderId, ingredientId, batchId: { not: null } }, orderBy: { createdAt: 'desc' } })) taken.set(m.batchId!, (taken.get(m.batchId!) ?? 0) + (m.type === 'out' ? m.qty : -m.qty));
+    let back = [...taken.values()].reduce((a, b) => a + b, 0) - (still.get(ingredientId) ?? 0);
+    for (const [batchId, qty] of taken) {
+      const n = Math.min(back, qty);
+      if (n <= 0.0001) continue;
+      back -= n;
+      await c.db.stockBatch.update({ where: { id: batchId }, data: { qtyLeft: { increment: n } } });
+      await c.db.stockMovement.create({ data: { outletId: c.outletId, ingredientId, batchId, type: 'in', qty: n, reason: 'cancelled before cooking', costPaise: 0, orderId, createdAt: c.now() } });
     }
   }
   c.emit({ type: 'inventory' });

@@ -17,6 +17,8 @@ export const settingsSchema = z.object({
   /** On-prem only: address of an 80 mm ESC/POS printer on the restaurant network. */
   printerHost: z.string().trim().regex(/^([\w.-]+(:\d{1,5})?)?$/, 'Use an address like 192.168.1.50').default(''),
   attendanceLanOnly: z.boolean().default(false),
+  /** A working day runs from this time to the same time next morning, so work after midnight counts for the evening it belongs to. */
+  dayStartMin: z.number().int().min(0).max(600).default(240),
   openMin: z.number().int().min(0).max(1440).default(660),
   closeMin: z.number().int().min(0).max(1440).default(1380),
   mealPeriods: z.array(z.object({ key: z.string(), startMin: z.number(), endMin: z.number() })).default([

@@ -1,5 +1,5 @@
 import type { Outlet, PrismaClient } from '@prisma/client';
-import { dayKey } from '@/lib/time';
+import { addDays, dayKey, localMinutes, zonedTime } from '@/lib/time';
 import { publish, type BusEvent } from './bus';
 import { prisma, scopedDb, type Db } from './db';
 import { must } from './errors';
@@ -22,7 +22,14 @@ export class Ctx {
   get outletId() { return this.outlet.id; }
   get tz() { return this.outlet.timezone; }
   now() { return new Date(Date.now() + this.outlet.clockOffsetMs); }
+  /** The calendar date: for invoices, expiry dates and legal deadlines. */
   today() { return dayKey(this.now(), this.tz); }
+  /** The working day a moment belongs to: for shifts, checklists, ticket numbers and the till. */
+  dayOf(at: Date) { return dayKey(new Date(at.getTime() - this.settings.dayStartMin * 60_000), this.tz); }
+  workDay() { return this.dayOf(this.now()); }
+  /** Minutes since the working day's own midnight, so 12:20 AM is 1460, not 20. */
+  workMinutes() { const m = localMinutes(this.now(), this.tz); return m < this.settings.dayStartMin ? m + 1440 : m; }
+  dayRange(from: string, to = from) { return { gte: zonedTime(from, this.settings.dayStartMin, this.tz), lt: zonedTime(addDays(to, 1), this.settings.dayStartMin, this.tz) }; }
   inSec(sec: number) { return new Date(this.now().getTime() + sec * 1000); }
 
   /** Runs fn in one DB transaction; events are published only after it commits. Nested calls join. */

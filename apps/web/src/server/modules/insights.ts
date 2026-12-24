@@ -90,8 +90,8 @@ staff('GET /ai/menu-engineering', MANAGE, F, ({ ctx }) => menuEngineering(ctx));
 
 // ---------- AI-06: digest. Figures come straight from the database; no model rewrites them. ----------
 export async function digest(c: Ctx, period: 'day' | 'week' = 'day') {
-  const to = addDays(c.today(), -1), from = period === 'week' ? addDays(to, -6) : to;
-  const range = { gte: zonedDayStart(from, c.tz), lt: zonedDayStart(addDays(to, 1), c.tz) };
+  const to = addDays(c.workDay(), -1), from = period === 'week' ? addDays(to, -6) : to;
+  const range = c.dayRange(from, to);
   const [{ summary: s }, prev, top, fb, soon, ready, docs] = await Promise.all([
     daySummary(c, from, to), daySummary(c, addDays(from, -7), addDays(to, -7)),
     c.db.orderItem.groupBy({ by: ['name'], where: { status: 'active', order: { status: 'CONFIRMED' }, createdAt: range }, _sum: { qty: true }, orderBy: { _sum: { qty: 'desc' } }, take: 3 }),

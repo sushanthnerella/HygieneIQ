@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { formatPaise } from '@/lib/money';
-import { addDays, dayKey, daysInMonth, formatDay, minutesToClock, weekday, zonedDayStart } from '@/lib/time';
+import { addDays, daysInMonth, formatDay, minutesToClock, weekday } from '@/lib/time';
 import { runAi } from '../ai';
 import { TOOLS, askTask, explicit, type ToolChoice } from '../ai/tasks';
 import { staff } from '../api/router';
@@ -18,11 +18,11 @@ type Row = Record<string, string | number | null>;
 interface Answer { rows: Row[]; answer: string; range?: { from: string; to: string } }
 
 export function resolveRange(c: Ctx, r: ToolChoice['range']): { from: string; to: string } {
-  const t = c.today(), mon = addDays(t, -((weekday(t) + 6) % 7)), m1 = `${t.slice(0, 7)}-01`, prev = addDays(m1, -1).slice(0, 7);
+  const t = c.workDay(), mon = addDays(t, -((weekday(t) + 6) % 7)), m1 = `${t.slice(0, 7)}-01`, prev = addDays(m1, -1).slice(0, 7);
   return { today: { from: t, to: t }, yesterday: { from: addDays(t, -1), to: addDays(t, -1) }, this_week: { from: mon, to: t }, last_week: { from: addDays(mon, -7), to: addDays(mon, -1) }, last_7_days: { from: addDays(t, -7), to: addDays(t, -1) }, this_month: { from: m1, to: t }, last_month: { from: `${prev}-01`, to: `${prev}-${daysInMonth(prev)}` }, last_30_days: { from: addDays(t, -30), to: addDays(t, -1) } }[r];
 }
 const span = (r: { from: string; to: string }) => (r.from === r.to ? `on ${formatDay(r.from)}` : `from ${formatDay(r.from)} to ${formatDay(r.to)}`);
-const within = (c: Ctx, r: { from: string; to: string }) => ({ gte: zonedDayStart(r.from, c.tz), lt: zonedDayStart(addDays(r.to, 1), c.tz) });
+const within = (c: Ctx, r: { from: string; to: string }) => c.dayRange(r.from, r.to);
 
 /** Every tool only reads, and only through the restaurant's own scoped database client. */
 const tools: Record<Exclude<ToolChoice['tool'], 'none'>, (c: Ctx, a: ToolChoice) => Promise<Answer>> = {
@@ -39,7 +39,7 @@ const tools: Record<Exclude<ToolChoice['tool'], 'none'>, (c: Ctx, a: ToolChoice)
   async sales_by_day(c, a) {
     const range = resolveRange(c, a.range), { bills } = await daySummary(c, range.from, range.to), by = new Map<string, number>();
     for (let d = range.from; d <= range.to; d = addDays(d, 1)) by.set(d, 0);
-    for (const b of bills) { const d = dayKey(b.paidAt!, c.tz); by.set(d, (by.get(d) ?? 0) + b.totalPaise); }
+    for (const b of bills) { const d = c.dayOf(b.paidAt!); by.set(d, (by.get(d) ?? 0) + b.totalPaise); }
     const best = [...by].sort((x, y) => y[1] - x[1])[0];
     return { range, rows: [...by].map(([d, v]) => ({ day: formatDay(d), sales: formatPaise(v) })), answer: `Daily sales ${span(range)}. The best day was ${formatDay(best[0])} with ${formatPaise(best[1])}.` };
   },
