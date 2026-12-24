@@ -169,3 +169,19 @@ Required agent ADRs during the build:
 - **Decision:** The forecast is a weekday and hour average over 8 weeks (recent weeks count more), blended with that day's usual shape and a damped trend. Accuracy is measured on the last 7 days using only earlier data. In owner chat a model may only pick from ten read-only reports; the numbers and the sentence come from code. The daily digest does not use a model at all.
 - **Rationale & Trade-offs:** No model can invent a figure or reach the database. On the demo's generated history the hourly error is 22%; **real restaurants will differ**, so the screen shows the restaurant's own error.
 - **Verification:** `TC-AI-01`, `TC-AI-02`, `TC-MENU-05`.
+
+### ADR-103: Vision Pipeline & Low-Res Table State Tuning
+- **Timestamp / Milestone:** 2026-12-24 05:55 IST · M8
+- **Context:** Two or three compressed, sub-HD cameras on a CPU-only PC.
+- **Options Considered:** YOLOv8/v10 nano (AGPL-3.0, which would force the product to be open source or need a paid licence) vs YOLOX-nano (Apache-2.0). Per-frame vision-model calls vs event-triggered calls.
+- **Decision:**
+  - **Detector:** YOLOX-nano, 416 px letterboxed, score ≥ 0.4, about 11 ms a frame here. Wider pictures are shrunk to 704 px.
+  - **Table assignment:** at least 40% of the lower half of a person's box must fall in the table's shape; each person counts for one table.
+  - **Smoothing at 1 fps:** 3 of the last 5 frames to become occupied; 5 empty frames in a row to become vacant.
+  - **Motion gate:** 0.3% of pixels changing by more than 12 levels.
+  - **State machine:** the bill decides when a table is finished, the camera when it is empty (30 s), the vision check when it is clean (re-checked every 20 s). An unpaid table never becomes vacant because someone was hidden. A late model answer is ignored if guests have sat down.
+  - **Clean check without a model:** share of the table centre that differs from the clean reference picture, limit 5%.
+  - **Health:** compared with the camera's own reference; three bad frames in a row before an incident.
+  - **Privacy:** heads of all detected people are blurred, plus any face found by YuNet (MIT). The web app refuses evidence not marked as blurred. Evidence is deleted after 7 days.
+- **Rationale & Trade-offs:** Occupancy never waits for the slow model. Demo rooms and people are drawn, so nobody's likeness is used. **All accuracy so far is on these drawn scenes. It has not been tested on real CCTV**; expect to tune the limits on site. The head-cover check only recognises light-coloured caps and is labelled experimental.
+- **Verification:** `TC-CAM-01` to `TC-CAM-06`: 26 Python tests, 16 API tests, and 2 browser tests running the real vision service.

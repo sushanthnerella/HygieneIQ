@@ -39,3 +39,12 @@ Every step taken during the autonomous build, in order, for review. Decisions an
 3. Built the server modules, then the screens, a dashboard and nine reports (CSV and PDF).
 4. The demo now has 90 days of generated orders, stock, papers, checklists, attendance and leave.
 5. Started the Ollama benchmark of all seven models in the background.
+
+## M8: Cameras
+
+1. Checked model licences first and chose YOLOX-nano over YOLOv8/v10 because of their AGPL licence.
+2. Wrote a renderer for a dining room, kitchen and store with drawn people. YOLOX-nano detects them at 0.84 or higher. Bundled three low-resolution sample clips.
+3. Wrote the pipeline tests, then motion gate, smoothing, health, blurring, table check, suitability report and the camera worker.
+4. Found and fixed one real mistake: an absolute sharpness limit called plain walls "blurred". Blur is now judged only against the camera's own reference picture.
+5. Built the web side (state machine, overrides, incidents, event review, retention) and the camera screens.
+6. Ran the whole table story in a browser against the real vision service: seat, order, pay, dishes left, cleared, clean.

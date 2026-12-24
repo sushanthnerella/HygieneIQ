@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { SessionPanel } from '@/components/order/session-panel';
-import { STATES, TableMap, since, type TableV } from '@/components/order/table-map';
-import { Badge, Button, Load, Modal, cx, useAction } from '@/components/ui';
+import { EmptyTable, TableMap, since, type TableV } from '@/components/order/table-map';
+import { Button, Load, cx, useAction } from '@/components/ui';
 import { api, useApi, useNow } from '@/lib/client';
 import { LANGS, useI18n, type Lang } from '@/lib/i18n';
 import { useMe } from '@/lib/me';
@@ -59,8 +59,7 @@ export default function WaiterPage() {
         </>}</Load>
       </main>
       {sid && <SessionPanel id={sid} onClose={() => { setSid(null); q.reload(); }} />}
-      {table && <Modal title={t('Table {n}', { n: table.number })} onClose={() => setTable(null)}><p className="mb-4"><Badge>{t(STATES[table.state].label)}</Badge></p>
-        <Button size="lg" className="w-full" busy={busy} onClick={async () => { const r = await run(() => api<{ sessionId: string }>('/sessions', 'POST', { tableId: table.id, covers: table.seats })); if (r) { setTable(null); setSid(r.sessionId); q.reload(); } }}>{t('Seat guests and take an order')}</Button></Modal>}
+      {table && <EmptyTable table={table} close={() => { setTable(null); q.reload(); }} seated={(id) => { setTable(null); setSid(id); q.reload(); }} />}
     </div>
   );
 }

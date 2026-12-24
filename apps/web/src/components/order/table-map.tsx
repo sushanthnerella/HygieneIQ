@@ -1,6 +1,6 @@
 'use client';
-import { cx } from '@/components/ui';
-import { useNow } from '@/lib/client';
+import { Button, Modal, cx, useAction } from '@/components/ui';
+import { api, useNow } from '@/lib/client';
 import { useT } from '@/lib/i18n';
 import { formatPaise } from '@/lib/money';
 
@@ -30,5 +30,23 @@ export function TableMap({ tables, offset, onPick }: { tables: TableV[]; offset:
             {!!s?.totalPaise && <span className="num text-sm">{formatPaise(s.totalPaise)}</span>}
           </button></li>;
         })}</ul></section>))}</div>
+  );
+}
+
+const NEXT: Record<string, string[]> = { vacant_clean: ['occupied', 'vacated_needs_cleaning'], occupied: ['vacated_needs_cleaning', 'vacant_clean'], vacated_needs_cleaning: ['vacant_clean', 'cleaning'], cleaning: ['vacant_clean', 'vacated_needs_cleaning'] };
+const ACTION: Record<string, string> = { vacant_clean: 'Mark clean', occupied: 'Mark occupied', vacated_needs_cleaning: 'Mark needs cleaning', cleaning: 'Start cleaning' };
+/** An empty table: seat guests, or correct its state. What staff say always beats the camera. */
+export function EmptyTable({ table, close, seated }: { table: TableV; close(): void; seated(id: string): void }) {
+  const t = useT();
+  const { busy, run } = useAction();
+  return (
+    <Modal title={t('Table {n}', { n: table.number })} onClose={close}>
+      <p className="mb-1 text-lg font-semibold">{t(STATES[table.state].label)}</p>
+      {(table.stateSource === 'camera' || table.stateSource === 'vision') && <p className="mb-4 text-sm text-muted">{table.state === 'vacant_clean' ? t('The table looks clear to the camera. Correct it if that is wrong.') : t('Seen by the camera. Correct it if that is wrong.')}</p>}
+      <div className="grid gap-2">
+        <Button size="lg" busy={busy} onClick={async () => { const r = await run(() => api<{ sessionId: string }>('/sessions', 'POST', { tableId: table.id, covers: table.seats })); if (r) seated(r.sessionId); }}>{t('Seat guests and take an order')}</Button>
+        {NEXT[table.state].map((s) => <Button key={s} tone="plain" size="lg" busy={busy} onClick={async () => { if (await run(() => api(`/tables/${table.id}/state`, 'POST', { state: s }), t('Table updated'))) close(); }}>{t(ACTION[s])}</Button>)}
+      </div>
+    </Modal>
   );
 }

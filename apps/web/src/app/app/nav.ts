@@ -12,6 +12,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Back of house', items: [
     { href: '/app/inventory', label: 'Stock', roles: manage, feature: 'inventory' },
     { href: '/app/compliance', label: 'Food safety', roles: [...manage, 'consultant'], feature: 'compliance' },
+    { href: '/app/cameras', label: 'Cameras', roles: [...manage, 'consultant'], feature: 'cameras' },
     { href: '/app/staff', label: 'Staff', roles: manage, feature: 'staff' },
   ] },
   { group: 'Grow', items: [

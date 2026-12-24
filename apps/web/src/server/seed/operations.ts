@@ -1,8 +1,11 @@
 import { addDays, weekday, zonedTime } from '@/lib/time';
 import type { Ctx } from '../ctx';
+import { encrypt } from '../crypto';
 import { INGREDIENTS } from './menu-data';
 import { rng, seedHistory } from './history';
 
+/** Table centres in the rendered dining room; matches TABLES in services/vision/app/scene.py. */
+const DEMO_TABLES: Record<string, [number, number, number]> = { 1: [118, 172, 46], 2: [318, 168, 46], 3: [520, 172, 46], 4: [110, 286, 62], 5: [322, 290, 62], 6: [536, 286, 62] };
 /** Everything the demo restaurant has besides its menu: order history, stock, papers, checklists, attendance. */
 export async function seedOperations(ctx: Ctx) {
   await seedHistory(ctx, 90);
@@ -55,6 +58,14 @@ export async function seedOperations(ctx: Ctx) {
     await c.db.leaveRequest.create({ data: { outletId, staffId: waiters[2].id, leaveTypeId: casual.id, fromDay: addDays(today, 5), toDay: addDays(today, 6), days: 2, reason: 'Sister’s wedding', createdAt: c.now() } });
     await c.db.leaveRequest.create({ data: { outletId, staffId: waiters[1].id, leaveTypeId: sick.id, fromDay: addDays(today, -20), toDay: addDays(today, -20), days: 1, reason: 'Fever', status: 'approved', createdAt: c.inSec(-86400 * 21) } });
     await c.db.advance.create({ data: { outletId, staffId: waiters[0].id, amountPaise: 200_000, note: 'Festival advance', dayKey: addDays(today, -10), createdAt: c.inSec(-86400 * 10) } });
+    // ---------- Three demo cameras. Pictures come from the vision service's rendered rooms. ----------
+    const tables = await c.db.diningTable.findMany({ orderBy: { number: 'asc' } });
+    const cam = (name: string, role: string, source: string, detections: string[]) => c.db.camera.create({ data: { outletId, name, role, sourceType: 'demo', sourceEnc: encrypt(source), detections } });
+    const dining = await cam('Dining hall', 'dining', 'dining', ['table_occupancy', 'table_clean']);
+    for (const [n, [x, y, w]] of Object.entries(DEMO_TABLES)) await c.db.cameraZone.create({ data: { outletId, cameraId: dining.id, kind: 'table', tableId: tables[+n - 1].id, polygon: [[x - w * 1.5, y - w * 0.95], [x + w * 1.5, y - w * 0.95], [x + w * 1.5, y + w * 0.95], [x - w * 1.5, y + w * 0.95]].map((p) => p.map((v) => Math.max(0, Math.round(v)))) } });
+    const kitchen = await cam('Kitchen line', 'kitchen', 'kitchen', ['people_count', 'head_cover', 'cleaning_activity']);
+    await c.db.cameraZone.create({ data: { outletId, cameraId: kitchen.id, kind: 'zone', label: 'Cooking line', polygon: [[20, 150], [620, 150], [620, 470], [20, 470]] } });
+    await cam('Store and back door', 'wash', 'store', ['night_pest']);
     // ---------- Customers who agreed to offers, and some who did not ----------
     for (let i = 0; i < 24; i++) await c.db.customer.create({ data: { outletId, phone: `+9198480${String(10000 + i * 37)}`, name: ['Kiran', 'Divya', 'Suresh', 'Fatima', 'Arjun', 'Neha', 'Rahul', 'Swathi'][i % 8], consentTransactional: true, consentMarketing: i % 3 !== 0, consentAt: c.now(), visits: 1 + (i % 6), lastVisitAt: c.inSec(-86400 * (3 + i * 3)), birthday: i % 5 === 0 ? today.slice(5) : '' } });
   });

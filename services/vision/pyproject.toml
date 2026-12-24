@@ -1,0 +1,8 @@
+[tool.ruff]
+line-length = 240
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+filterwarnings = ["ignore:Using `httpx`"]

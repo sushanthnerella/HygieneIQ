@@ -14,5 +14,7 @@ import './forecast';
 import './insights';
 import './ask';
 import './reports';
+import './cameras';
 import './staff';
 import './system';
+import './demo';

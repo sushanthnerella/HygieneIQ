@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { LinePicker, SessionPanel } from '@/components/order/session-panel';
-import { STATES, TableMap, type TableV } from '@/components/order/table-map';
+import { EmptyTable, TableMap, type TableV } from '@/components/order/table-map';
 import { Button, Card, Input, Load, Modal, PageHead, useAction } from '@/components/ui';
 import { api, useApi } from '@/lib/client';
 import { useT } from '@/lib/i18n';
@@ -25,7 +25,7 @@ export default function FloorPage() {
         {d.takeaway.length > 0 && <Card title={t('Takeaway')}><div className="flex flex-wrap gap-2">{d.takeaway.map((s) => <Button key={s.id} tone="plain" onClick={() => setSid(s.id)}>{s.label}</Button>)}</div></Card>}
       </div>}</Load>
       {sid && <SessionPanel id={sid} onClose={() => { setSid(null); q.reload(); }} />}
-      {table && <Modal title={t('Table {n}', { n: table.number })} onClose={() => setTable(null)}><p className="mb-4">{t(STATES[table.state].label)}</p><Button size="lg" className="w-full" busy={busy} onClick={async () => { const r = await run(() => api<{ sessionId: string }>('/sessions', 'POST', { tableId: table.id, covers: table.seats })); if (r) { setTable(null); setSid(r.sessionId); q.reload(); } }}>{t('Seat guests and take an order')}</Button></Modal>}
+      {table && <EmptyTable table={table} close={() => { setTable(null); q.reload(); }} seated={(id) => { setTable(null); setSid(id); q.reload(); }} />}
       {counter && <Modal title={t('New takeaway order')} onClose={() => setCounter(null)}><Input label={t('Customer name (optional)')} value={label} onChange={(e) => setLabel(e.target.value)} /><LinePicker lines={counter} setLines={setCounter} /><Button size="lg" className="mt-4 w-full" busy={busy} disabled={!counter.length} onClick={async () => { const r = await run(() => api<{ sessionId: string }>('/counter-orders', 'POST', { label, items: counter.map(({ name: _n, unit: _u, ...x }) => x) }), t('Sent to the kitchen')); if (r) { setCounter(null); setLabel(''); setSid(r.sessionId); q.reload(); } }}>{t('Send to kitchen')}</Button></Modal>}
     </>
   );

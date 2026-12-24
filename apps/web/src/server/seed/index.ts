@@ -5,11 +5,10 @@ import { prisma } from '../db';
 import { provisionOutlet } from '../modules/provision';
 import { checkIn, createStaff } from '../modules/staff';
 import { settingsSchema } from '../settings';
+import { DEMO_NAME, DEMO_PHONES } from './names';
 import { seedOperations } from './operations';
 import { INGREDIENTS, MENU } from './menu-data';
 
-export const DEMO_NAME = 'Demo Bistro';
-export const DEMO_PHONES = { owner: '+919000000001', manager: '+919000000002', cashier: '+919000000003', waiter: '+919000000004', kitchen: '+919000000007' };
 
 /** Sample tables, menu, recipes and ingredients. Shared by the demo and by "start with sample data" at sign-up. */
 export async function seedMenuAndTables(ctx: Ctx, withTables = true) {

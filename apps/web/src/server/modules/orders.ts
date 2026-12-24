@@ -49,6 +49,11 @@ export async function openSession(c: Ctx, tableId: string, extra: Partial<Pick<T
   c.emit({ type: 'session', sessionId: s.id });
   return s;
 }
+/** Writes a harmless value first so that, on Postgres, two phones changing one table wait for each other. */
+async function lockSession(c: Ctx, id: string) {
+  await c.db.tableSession.updateMany({ where: { id }, data: { covers: { increment: 0 } } });
+  return must(await c.db.tableSession.findUnique({ where: { id }, include: { table: true } }), 'Session not found');
+}
 const assertOpen = (s: TableSession) => { if (s.status === 'closed') throw conflict('This bill is closed. Scan the QR code again to start a new order.', 'session_closed'); };
 
 open('POST /t/:token/session', 'public', { rate: { max: 300, windowSec: 60 } }, async ({ params }) => {
@@ -93,7 +98,7 @@ open<undefined, CustomerCtx>('GET /c/menu', 'customer', {}, async ({ ctx: { c } 
 async function editCart(ctx: CustomerCtx, fn: (lines: CartLine[], c: Ctx) => Promise<CartLine[]> | CartLine[]) {
   await ctx.c.tx(async (c) => {
     // Read inside the transaction: several phones share this cart.
-    const s = await c.db.tableSession.update({ where: { id: ctx.session.id }, data: { type: ctx.session.type } });
+    const s = await lockSession(c, ctx.session.id);
     assertOpen(s);
     const lines = await fn(cartOf(s), c);
     if (lines.length > 60) throw bad('Too many lines in the cart');
@@ -113,11 +118,14 @@ open<typeof zQty, CustomerCtx>('PATCH /c/cart/:lineId', 'customer', { body: zQty
   editCart(ctx, (lines) => lines.flatMap((l) => (l.id !== params.lineId ? [l] : body.qty ? [{ ...l, qty: body.qty }] : []))));
 
 const zPlace = z.object({ idempotencyKey: z.string().min(1).max(80), note: zText(300).default('') });
-open<typeof zPlace, CustomerCtx>('POST /c/orders', 'customer', { body: zPlace }, async ({ ctx, body }) => {
+open<typeof zPlace, CustomerCtx>('POST /c/orders', 'customer', { body: zPlace }, ({ ctx, body }) => {
   rateLimit(`order ${ctx.session.id}`, 10, 60);
-  return ctx.c.tx(async (c) => {
-    const idempotencyKey = `${ctx.session.id}:${body.idempotencyKey}`;
-    const s = await c.db.tableSession.update({ where: { id: ctx.session.id }, data: { type: ctx.session.type }, include: { table: true } });
+  return ctx.c.tx((c) => placeOrder(c, ctx.session.id, body));
+});
+/** Turns the shared cart into an order and rings a waiter. Runs inside a transaction. */
+export async function placeOrder(c: Ctx, sessionId: string, body: z.infer<typeof zPlace>) {
+    const idempotencyKey = `${sessionId}:${body.idempotencyKey}`;
+    const s = await lockSession(c, sessionId);
     const dup = await c.db.order.findFirst({ where: { idempotencyKey } });
     if (dup) return { orderId: dup.id };
     assertOpen(s);
@@ -135,8 +143,7 @@ open<typeof zPlace, CustomerCtx>('POST /c/orders', 'customer', { body: zPlace },
     if (s.tableId) await setTableState(c, s.tableId, 'occupied', 'pos');
     c.emit({ type: 'order', sessionId: s.id });
     return { orderId: o.id };
-  });
-});
+}
 const zCall = z.object({ reason: z.enum(['waiter', 'bill']) });
 open<typeof zCall, CustomerCtx>('POST /c/call', 'customer', { body: zCall }, ({ ctx, body }) => ctx.c.tx(async (c) => {
   rateLimit(`call ${ctx.session.id}`, 20, 60);
