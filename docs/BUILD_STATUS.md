@@ -47,7 +47,6 @@ Then open <http://localhost:3000/demo> and follow [DEMO_SCRIPT.md](DEMO_SCRIPT.m
 | Live WhatsApp, Razorpay and Instagram | The connections are written, but tested only against stand-in servers |
 | System services and a real printer | This build machine has neither. The rest of the installer was run in a clean copy |
 | Docker Compose | No Docker on this build machine, so the files have never been built |
-| GitHub Actions workflow | It has not run, because nothing could be pushed |
 
 ## Needed before real customers use it
 

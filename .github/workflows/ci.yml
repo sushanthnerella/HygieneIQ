@@ -21,6 +21,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # The camera and demo browser tests run the real vision service.
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: python -m venv services/vision/.venv && services/vision/.venv/bin/pip install -q -r services/vision/requirements.txt
       - run: cd apps/web && npx playwright install --with-deps chromium
       - run: pnpm test:e2e
   vision:
