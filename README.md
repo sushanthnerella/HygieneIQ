@@ -18,6 +18,7 @@ Then open <http://localhost:3000/demo>. It needs Node.js 22. Python 3 adds the c
 | [Decision log](docs/DECISIONS.md) | Every engineering and AI model decision, with reasons |
 | [Build log](docs/BUILD_LOG.md) | What was done, step by step |
 | [Running it](docs/OPERATIONS.md) | Local PC install, hosting, backup, live services, checks before launch |
+| [PRD test report](docs/PRD_TEST_REPORT.md) | The app checked against the PRD, with the fixes needed |
 | [Demo script](docs/DEMO_SCRIPT.md) | 10-minute walkthrough |
 | [PRD v2.0](PRD_v2.0.md), [Test plan](docs/TEST_PLAN.md) | The specification |
 

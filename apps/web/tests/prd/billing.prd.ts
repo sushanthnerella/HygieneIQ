@@ -59,6 +59,12 @@ describe('BILL billing, GST, payments', () => {
     expect(await prisma.diningTable.findFirst({ where: { outletId: t.outletId, number: 6 } })).toMatchObject({ state: 'vacated_needs_cleaning' });
     expect(await prisma.message.count({ where: { outletId: t.outletId, type: 'feedback_request', recipient: '+919812300001' } })).toBe(1);
   });
+  it('BILL-03 a guest who gave a number gets the bill on WhatsApp, as the page promises (journey 7.1)', async () => {
+    const d = await dine(t, w.client, 9, [{ menuItemId: thali, qty: 1 }]); await d.post('/c/customer', { phone: '9812300009' }); // page now says "We will send your bill to ••••••0009"
+    const b = (await w.client.post(`/sessions/${d.sessionId}/bill`)).body; await w.client.post(`/bills/${b.id}/pay`, { method: 'cash' });
+    const got = (await prisma.message.findMany({ where: { outletId: t.outletId, recipient: '+919812300009' } })).map((m) => m.type);
+    expect(got, `messages sent: ${got.join(', ')}`).toContain('bill');
+  });
   it('BILL-08 a day that has not happened cannot be closed', async () => {
     expect((await t.owner.post('/closing', { day: '2027-06-01', openingCashPaise: 0, countedCashPaise: 0 })).status).toBeGreaterThanOrEqual(400);
   });
