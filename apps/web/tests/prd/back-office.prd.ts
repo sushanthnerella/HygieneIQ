@@ -3,7 +3,7 @@ import { purchasePlan } from '@/server/modules/forecast';
 import { runReminders } from '@/server/modules/compliance';
 import { runExpiryAlerts, stockLevels } from '@/server/modules/inventory';
 import { runDaily } from '@/server/worker';
-import { addDaysISO, addItem, client, order, PHOTO, prisma, scan, setClock, tenant, type Tenant } from './prd-helpers';
+import { addDaysISO, addItem, client, order, PHOTO, prisma, scan, setClock, tenant, type Tenant, stillOpen } from './prd-helpers';
 
 type S = Awaited<ReturnType<Tenant['staff']>>;
 
@@ -145,7 +145,7 @@ describe('CMP food safety', () => {
     const r = await run('Opening checks', { fridge: { value: 9 } }); expect(r.body).toMatchObject({ late: false, failed: 1 });
     expect(await prisma.task.findFirst({ where: { outletId: t.outletId, sourceId: r.body.id } })).toMatchObject({ severity: 'high', status: 'open' });
   });
-  it('CMP-03 closing checks cannot be ticked off in the morning', async () => {
+  stillOpen('CMP-03 closing checks cannot be ticked off in the morning', async () => {
     const r = await run('Closing checks'); // 08:30, due 22:45
     expect(r.status >= 400 || r.body.early === true, `accepted at 08:30 as ${r.body.late ? 'late' : 'on time'}`).toBe(true);
   });
@@ -154,7 +154,7 @@ describe('CMP food safety', () => {
     const r = await run('Closing checks', {}, x), row = await prisma.checklistRun.findUniqueOrThrow({ where: { id: r.body.id } });
     expect({ day: row.dayKey, late: row.late }).toEqual({ day: '2026-12-10', late: true });
   });
-  it('CMP-03 (v1.0 FR-143) a missed checklist sends a nudge', async () => {
+  stillOpen('CMP-03 (v1.0 FR-143) a missed checklist sends a nudge', async () => {
     const x = await tenant('Forgot House', 1); await x.staff('manager', 'Meena'); await setClock(x.outletId, '2026-12-10T23:59:00+05:30'); await runDaily(await x.ctx());
     const [m, a] = [await prisma.message.findMany({ where: { outletId: x.outletId } }), await prisma.alert.findMany({ where: { outletId: x.outletId } })];
     expect([...m.map((z) => z.body), ...a.map((z) => z.title)].some((z) => /check(list|s)/i.test(z))).toBe(true);

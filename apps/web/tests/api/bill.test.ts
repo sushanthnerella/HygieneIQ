@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { addItem, anon, client, dine, dineAndPay, order, prisma, scan, tenant, type Client, type Tenant } from '../helpers';
+import { addItem, anon, client, dine, dineAndPay, order, prisma, scan, setClock, tenant, type Client, type Tenant } from '../helpers';
 
 let t: Tenant, w: Client, thali: string, dal: string;
 beforeAll(async () => {
@@ -148,6 +148,7 @@ describe('TC-BILL-03 payment', () => {
 describe('TC-BILL-04 daily closing', () => {
   it('reconciles cash and matches the invoice ledger to the paisa', async () => {
     const c = await tenant('Closing House', 12);
+    await setClock(c.outletId, '2026-12-15T20:00:00+05:30'); // the till and the GST summary use different days after midnight
     const cw = (await c.staff('waiter')).client;
     await cw.post('/attendance/check-in');
     const x = (await addItem(c, 'Meal', 333)).id;

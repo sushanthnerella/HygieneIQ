@@ -26,23 +26,23 @@ It creates the settings and keys, builds the app, starts it as a service, and as
 
 ## Hosted, for many restaurants
 
-`docker compose up --build` starts the web app, camera service and Ollama. Copy `.env.example` to `.env` first and set `APP_SECRET`, `VISION_SHARED_SECRET` and `PUBLIC_URL` (https).
+Follow **[DEPLOY_AWS.md](DEPLOY_AWS.md)**. It works on any Ubuntu 24.04 server.
 
-- Run **one** web instance. Live updates and jobs are held in that process (ADR-102).
-- SQLite works for a small number of restaurants. For Postgres run `DATABASE_URL=postgresql://... bash scripts/postgres-schema.sh`, then build and start with the same address.
-- Put a proxy with https in front, and do not let it buffer `/api/stream` or `/api/c/stream`.
-- **Leave `DEMO_MODE` off** wherever real restaurants are.
+- Run **one** web container. Live updates and jobs are held in that process (ADR-102).
+- SQLite is used by default. For Postgres run `DATABASE_URL=postgresql://... bash scripts/postgres-schema.sh`, then build and start with the same address. The installer and nightly backup are for SQLite only.
+- **Never turn on `DEMO_MODE` where real restaurants are.** It opens every account with one code and makes payments pretend.
 
 ## Connecting live services
 
-Until these are set, the feature is simulated and marked "Simulated" on screen.
+In the demo these are simulated and marked "Simulated". On a real server nothing is pretended: what is not connected is hidden or listed as "Not sent".
 
 | Service | Settings | State |
 |---|---|---|
 | WhatsApp (Meta Cloud API) | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`; webhook `/api/webhooks/whatsapp`; approved template names under Messages, Wording | Built, not yet run against Meta |
+| UPI to your own ID | UPI ID in Settings | Works without a gateway. Staff confirm each payment |
 | UPI (Razorpay payment links) | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`; webhook `/api/webhooks/razorpay`, event `payment_link.paid` | Built, tested against a stand-in server only |
 | Instagram | `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID` | Built, not yet run against Meta |
-| SMS and phone calls | none yet | Simulated only. The provider is an open decision (PRD §20). Until then staff sign in with a code from their manager |
+| SMS and phone calls | none yet | Not built. The provider is an open decision (PRD §20). Until then staff sign in with a code from their manager, and you add new restaurants with `scripts/cloud.sh` |
 
 ## Before real customers use it
 

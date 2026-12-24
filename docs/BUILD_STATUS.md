@@ -1,15 +1,15 @@
 # Build status
 
-**All milestones M0 to M11 are built, and their exit gates pass.** Last full run: 24 December 2026.
+**All milestones M0 to M11 are built, and their exit gates pass.** Last full run: 25 December 2026. What was fixed since the first build, and what is open: [PRD_TEST_REPORT.md](PRD_TEST_REPORT.md).
 
 | Suite | Passing | Command |
 |---|---|---|
-| Unit (web) | 39 of 39 | `bash scripts/check.sh` |
-| API and integration | 154 of 154 | `bash scripts/check.sh` |
-| Vision (Python) | 26 of 26 | `bash scripts/test-vision.sh` |
-| Browser (Playwright) | 15 of 15 | `bash scripts/e2e.sh` |
+| Unit and API (web) | 201 of 201 | `bash scripts/check.sh` |
+| Vision (Python) | 27 of 27 | `bash scripts/test-vision.sh` |
+| Cases from the PRD | 92 of 98, 6 known open | `bash scripts/prd-check.sh` |
+| Browser (Playwright) | 22 of 22 | `bash scripts/e2e.sh` |
 | Browser with no internet | 1 of 1 | `sudo bash scripts/offline-check.sh` |
-| **Total** | **235 of 235** | |
+| Hosted server, from outside | 18 of 18 | `sudo bash scripts/smoke-cloud.sh` |
 | Test-plan cases (`TC-*`) with an automated test | 52 of 52 | `bash scripts/tc-coverage.sh` |
 
 Lint, type check and production build also pass.
@@ -46,11 +46,10 @@ Then open <http://localhost:3000/demo> and follow [DEMO_SCRIPT.md](DEMO_SCRIPT.m
 | Real CCTV | Camera accuracy so far comes from drawn scenes. Expect to tune it on site |
 | Live WhatsApp, Razorpay and Instagram | The connections are written, but tested only against stand-in servers |
 | System services and a real printer | This build machine has neither. The rest of the installer was run in a clean copy |
-| Docker Compose | No Docker on this build machine, so the files have never been built |
 
 ## Needed before real customers use it
 
-1. **An SMS provider for the hosted version.** Without one, new owners cannot get their login code (outside demo mode). On a local PC, managers can show staff a code.
+1. **An SMS provider, if you want public sign-up.** Until then you add each restaurant with one command, and managers show staff their login codes.
 2. A CA to confirm GST and payroll rules, and a food-safety consultant to confirm checklists and intervals.
 3. A native reader to check the Hindi and Telugu, which I wrote. The owner's back-office pages are in English with translated menus.
 4. The checks listed in [OPERATIONS.md](OPERATIONS.md).

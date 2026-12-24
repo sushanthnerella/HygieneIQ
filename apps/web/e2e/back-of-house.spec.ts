@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { phoneSize, signIn } from './helpers';
+import { api, phoneSize, signIn } from './helpers';
 
 const fixture = (f: string) => path.join(__dirname, '../tests/fixtures', f);
 
@@ -50,15 +50,16 @@ test('TC-STF-02: owner runs payroll; waiter sees the payslip and asks for leave'
   const owner = await signIn(browser, 'owner');
   await owner.goto('/app/staff');
   await owner.getByRole('tab', { name: 'Payroll' }).click();
-  // This month is not over, so it cannot be made final; last month can.
+  // This month can only be made final on its last day; last month always can.
+  const { month, today } = await api<{ month: string; today: string }>(owner, '/payroll'), [y, m] = month.split('-').map(Number);
   await owner.getByRole('button', { name: 'Work out', exact: true }).click();
-  await expect(owner.getByText('Can be made final on the last day of the month')).toBeVisible();
-  const last = new Date(); last.setDate(0);
-  await owner.getByLabel('Month').fill(`${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}`);
+  await expect(owner.getByRole('row', { name: /Ravi Kumar/ })).toHaveCount(1);
+  await expect(owner.getByText('Can be made final on the last day of the month')).toHaveCount(today < `${month}-${new Date(y, m, 0).getDate()}` ? 1 : 0);
+  await owner.getByLabel('Month').fill(m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`);
   await owner.getByRole('button', { name: 'Work out', exact: true }).click();
   await expect(owner.getByRole('row', { name: /Ravi Kumar/ })).toHaveCount(2);
   owner.on('dialog', (d) => d.accept());
-  await owner.getByRole('button', { name: 'Make final and send payslips' }).click();
+  await owner.getByRole('button', { name: 'Make final and send payslips' }).last().click();
   await expect(owner.getByText('Final', { exact: true })).toBeVisible();
   const waiter = await signIn(browser, 'waiter', phoneSize);
   await waiter.getByRole('link', { name: 'My work' }).click();

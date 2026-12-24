@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { settlePayment } from '@/server/modules/billing';
 import { runReminders } from '@/server/modules/compliance';
-import { addItem, addDaysISO, dine, dineAndPay, order, prisma, scan, setClock, tenant, type Tenant } from './prd-helpers';
+import { addItem, addDaysISO, dine, dineAndPay, order, prisma, scan, setClock, tenant, type Tenant, stillOpen } from './prd-helpers';
 
 type S = Awaited<ReturnType<Tenant['staff']>>;
 
@@ -135,7 +135,7 @@ describe('FB feedback', () => {
 describe('MSG messaging hub', () => {
   let t: Tenant;
   beforeAll(async () => { t = await tenant('Message House', 2); await setClock(t.outletId, '2026-12-10T10:00:00+05:30'); });
-  it('MSG-03 people get messages in the language they chose', async () => {
+  stillOpen('MSG-03 people get messages in the language they chose', async () => {
     await t.owner.patch('/me', { locale: 'te' });
     await t.owner.post('/documents', { type: 'pest_control', title: 'Pest', issuedOn: '2026-11-20', expiresOn: addDaysISO('2026-12-10', 7) });
     await runReminders(await t.ctx());

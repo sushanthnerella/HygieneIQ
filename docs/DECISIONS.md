@@ -254,3 +254,22 @@ Required agent ADRs during the build:
 - **Timestamp / Milestone:** 2026-12-24 05:58 IST · M11
 - **Decision:** Consultants can open food-safety papers but not payslips. A guest's data can be deleted on request; bills stay for tax but no longer lead to a person. A CCTV notice can be printed.
 - **Verification:** `tests/api/privacy.test.ts`.
+
+### ADR-119: A working day ends at 4 AM
+- **Timestamp / Milestone:** 2026-12-25 IST · after M11
+- **Context:** Shifts, checklists and the till used the calendar date, so everything broke at midnight for restaurants that close later.
+- **Decision:** `ctx.workDay()` runs from 4 AM to 4 AM (`dayStartMin`, in Settings). It is used for attendance, order routing, checklists, ticket numbers, daily closing and sales reports. Invoices, the GST summary, expiry dates and licences keep the calendar date. The GST summary goes by invoice date, so after midnight it can differ from the till on purpose.
+- **Verification:** the after-midnight cases in `tests/prd`; both API suites were also run with the clock at 1 AM.
+
+### ADR-120: Nothing is pretended outside the demo
+- **Timestamp / Milestone:** 2026-12-25 IST · after M11
+- **Context:** The mock payment and message adapters were the default everywhere, so a real server accepted pretend payments.
+- **Decision:** Mocks work only with `DEMO_MODE=1`. Without a gateway, guests pay the restaurant's own UPI ID and staff confirm it. Without WhatsApp or SMS, messages are listed as not sent, and sign-up is closed.
+- **Verification:** `tests/api/production.test.ts` and `scripts/smoke-cloud.sh`.
+
+### ADR-121: One AWS server with Docker Compose and Caddy
+- **Timestamp / Milestone:** 2026-12-25 IST · after M11
+- **Options Considered:** Vercel (no disk, no long-running process, so the database, live updates and jobs cannot run); ECS with RDS (needs a shared event bus first, and costs more); one EC2 server.
+- **Decision:** One EC2 server. Caddy provides https and is the only open door. `TRUST_PROXY` says how many proxies are ours, so the caller's address cannot be forged.
+- **Rationale & Trade-offs:** Simple to run and restore. If the server stops, the service stops until it restarts. Growing beyond one server needs Postgres and a shared event bus (ADR-102).
+- **Verification:** `scripts/smoke-cloud.sh`, also run in CI.

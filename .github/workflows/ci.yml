@@ -20,6 +20,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: bash scripts/prd-check.sh
       - run: pnpm build
       # The camera and demo browser tests run the real vision service.
       - uses: actions/setup-python@v5
@@ -27,6 +28,15 @@ jobs:
       - run: python -m venv services/vision/.venv && services/vision/.venv/bin/pip install -q -r services/vision/requirements.txt
       - run: cd apps/web && npx playwright install --with-deps chromium
       - run: pnpm test:e2e
+  # Installs the hosted version exactly as on AWS, then checks it from outside.
+  cloud:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo bash scripts/install-cloud.sh localhost --cameras
+      - run: sudo bash scripts/smoke-cloud.sh
+      - if: failure()
+        run: sudo docker compose logs --tail 100
   vision:
     runs-on: ubuntu-latest
     steps:
