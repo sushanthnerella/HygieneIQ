@@ -13,9 +13,10 @@ First tested 24 December 2026 at commit `b4d2434`. Fixed and tested again 25 Dec
 | Browser tests | 15 of 15 | 22 of 22 |
 | Camera service tests | 26 of 26 | 27 of 27 |
 | A day with no internet | Pass | Pass |
-| A freshly installed hosted server, checked from outside | Not possible | 18 of 18 |
+| A freshly installed hosted server, checked from outside (here, and on a clean Ubuntu machine in CI) | Not possible | 18 of 18 |
 | Known weaknesses in dependencies | 2 high | None |
-| Order to waiter screen, 100 guests and 10 staff connected | 0.7 s, target 3 s | Not measured again |
+| Order to waiter screen, 100 guests and 10 staff connected (95 of 100 orders within) | 0.7 s, target 3 s | 0.9 s |
+| Confirm to kitchen screen, same load | 0.7 s, target 2 s | 1.0 s |
 | Guest menu, first load on regular 3G | 4.2 s, target 2.5 s | Not changed |
 
 Run the PRD cases with `bash scripts/prd-check.sh`, or one group with `bash scripts/prd-check.sh BILL-06`.
