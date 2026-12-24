@@ -59,6 +59,15 @@ describe('M0 AIProvider', () => {
     expect(r.error).toBeTruthy();
   });
 
+  it('rejects a caption that invents a discount', async () => {
+    const { captionTask } = await import('@/server/ai/tasks');
+    const url = await mockOllama(() => ({ content: '{"caption":"Use code BIRYANI15 for 15% off today!","hashtags":["#a1","#b2","#c3"]}' }));
+    const r = await runTask(captionTask, { dish: 'Biryani', offer: '', couponCode: 'BIRYANI15', lang: 'en', restaurant: 'R', city: '' }, { provider: 'ollama', ollamaUrl: url, writingModel: 'writer' });
+    expect(requests[0].model).toBe('writer');
+    expect(r.fallbackUsed).toBe(true);
+    expect(r.error).toMatch(/made up a number/);
+    expect(r.data.caption).not.toContain('%');
+  });
   it('falls back when Ollama is down or too slow', async () => {
     const down = await runTask(task, { dish: 'Vada' }, { provider: 'ollama', ollamaUrl: 'http://127.0.0.1:1' });
     expect(down.fallbackUsed).toBe(true);

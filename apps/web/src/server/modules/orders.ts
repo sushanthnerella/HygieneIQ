@@ -139,7 +139,7 @@ export async function placeOrder(c: Ctx, sessionId: string, body: z.infer<typeof
     });
     await c.db.tableSession.update({ where: { id: s.id }, data: { cart: { lines: [] } } });
     const n = lines.reduce((t, l) => t + l.qty, 0);
-    const { waiter } = await alertWaiter(c, { kind: 'new_order', title: `Table ${s.table?.number}: new order (${n} items)`, tableId: s.tableId, sessionId: s.id, orderId: o.id, tableNumber: s.table?.number ?? null, items: n, currentWaiterId: s.waiterStaffId });
+    const { waiter } = await alertWaiter(c, { kind: 'new_order', title: `Table ${s.table?.number}: new order (${n} item${n === 1 ? '' : 's'})`, tableId: s.tableId, sessionId: s.id, orderId: o.id, tableNumber: s.table?.number ?? null, items: n, currentWaiterId: s.waiterStaffId });
     if (waiter && !s.waiterStaffId) await c.db.tableSession.update({ where: { id: s.id }, data: { waiterStaffId: waiter.id } });
     if (s.tableId) await setTableState(c, s.tableId, 'occupied', 'pos');
     c.emit({ type: 'order', sessionId: s.id });

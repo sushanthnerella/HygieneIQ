@@ -42,7 +42,7 @@ function ItemForm({ item, categoryId, cats, close }: { item?: AdminItem; categor
   const me = useMe();
   const ings = useApi<{ ingredients: { id: string; name: string; unit: string }[] }>(me.outlet!.features.inventory ? '/inventory' : null).data?.ingredients ?? [];
   const write = async () => {
-    const r = await run(() => api<{ data: { en: string; hi: string; te: string }; model: string }>('/ai/describe', 'POST', { name, diet: form.current?.diet.value, spiceLevel: +(form.current?.spiceLevel.value ?? 0), ingredients: recipe.flatMap((l) => ings.find((i) => i.id === l.ingredientId)?.name ?? []) }), t('Draft written. Read it before you save.'));
+    const r = await run(() => api<{ data: { en: string; hi: string; te: string }; model: string }>('/ai/describe', 'POST', { name, nameHi: form.current?.nameHi.value, nameTe: form.current?.nameTe.value, diet: form.current?.diet.value, spiceLevel: +(form.current?.spiceLevel.value ?? 0), ingredients: recipe.flatMap((l) => ings.find((i) => i.id === l.ingredientId)?.name ?? []) }), t('Draft written. Check that it is true, in every language, before you save.'));
     if (r) setDesc({ descEn: r.data.en, descHi: r.data.hi, descTe: r.data.te });
   };
   const form = useRef<HTMLFormElement>(null);

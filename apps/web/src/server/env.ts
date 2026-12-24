@@ -19,7 +19,12 @@ export const env = {
   get visionSecret() { return process.env.VISION_SHARED_SECRET || ''; },
   get aiProvider() { return (process.env.AI_PROVIDER || 'auto') as 'auto' | 'ollama' | 'fallback'; },
   get ollamaUrl() { return (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, ''); },
-  get textModel() { return process.env.OLLAMA_TEXT_MODEL || 'qwen2.5:3b'; },
+  get textModel() { return process.env.OLLAMA_TEXT_MODEL || 'gemma3:4b'; },
+  get writingModel() { return process.env.OLLAMA_WRITING_MODEL || 'gemma3:4b'; },
+  /** Languages a model may use for dish descriptions. Others use templates: small models swapped ingredients in Hindi and Telugu (ADR-101). */
+  get describeLangs() { return (process.env.AI_DESCRIPTION_LANGS || 'en').split(','); },
+  /** Languages a model may use for captions, which only repeat the dish name and offer they are given. */
+  get writingLangs() { return (process.env.AI_WRITING_LANGS || 'en,hi').split(','); },
   get visionModel() { return process.env.OLLAMA_VISION_MODEL || 'gemma3:4b'; },
   get aiTimeoutMs() { return Number(process.env.AI_TIMEOUT_MS || 60_000); },
 };

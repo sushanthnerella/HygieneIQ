@@ -1,21 +1,26 @@
 import { z } from 'zod';
 import { env } from '../env';
 
+/** text: labels and choices. writing: prose people will read. vision: photos. */
+export type AiKind = 'text' | 'writing' | 'vision';
 export interface AiTask<I, O> {
   name: string;
-  kind: 'text' | 'vision';
+  kind: AiKind;
   schema: z.ZodType<O>;
   prompt(input: I): { system: string; user: string; images?: string[] };
   /** Deterministic answer used without a model. */
   fallback(input: I): O | Promise<O>;
   maxTokens?: number;
+  /** Extra check against the input, for example that no number was made up. Throwing counts as a bad answer. */
+  check?(input: I, output: O): void;
 }
+export class BadOutput extends Error {}
 export interface AiResult<O> { data: O; provider: 'ollama' | 'fallback'; model: string; latencyMs: number; fallbackUsed: boolean; error?: string; }
-export interface AiOptions { provider?: 'auto' | 'ollama' | 'fallback'; ollamaUrl?: string; textModel?: string; visionModel?: string; timeoutMs?: number; }
+export interface AiOptions { provider?: 'auto' | 'ollama' | 'fallback'; ollamaUrl?: string; textModel?: string; visionModel?: string; writingModel?: string; timeoutMs?: number; }
 
 export interface AIProvider {
   readonly name: 'ollama' | 'fallback';
-  modelFor(kind: 'text' | 'vision'): string;
+  modelFor(kind: AiKind): string;
   run<I, O>(task: AiTask<I, O>, input: I): Promise<O>;
 }
 
@@ -23,8 +28,8 @@ export class OllamaProvider implements AIProvider {
   readonly name = 'ollama' as const;
   constructor(private o: AiOptions = {}) {}
   private get url() { return this.o.ollamaUrl ?? env.ollamaUrl; }
-  modelFor(kind: 'text' | 'vision') {
-    return kind === 'text' ? this.o.textModel ?? env.textModel : this.o.visionModel ?? env.visionModel;
+  modelFor(kind: AiKind) {
+    return kind === 'text' ? this.o.textModel ?? env.textModel : kind === 'writing' ? this.o.writingModel ?? env.writingModel : this.o.visionModel ?? env.visionModel;
   }
   async run<I, O>(task: AiTask<I, O>, input: I): Promise<O> {
     const p = task.prompt(input);
@@ -44,7 +49,9 @@ export class OllamaProvider implements AIProvider {
     });
     if (!res.ok) throw new Error(`Ollama answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const body = (await res.json()) as { message?: { content?: string } };
-    return task.schema.parse(JSON.parse(body.message?.content ?? ''));
+    const out = task.schema.parse(JSON.parse(body.message?.content ?? ''));
+    task.check?.(input, out);
+    return out;
   }
 }
 
@@ -76,7 +83,7 @@ export async function runTask<I, O>(task: AiTask<I, O>, input: I, opts: AiOption
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
         // Only bad output is worth a second try; a dead or slow server is not.
-        if (!(e instanceof z.ZodError || e instanceof SyntaxError)) break;
+        if (!(e instanceof z.ZodError || e instanceof SyntaxError || e instanceof BadOutput)) break;
       }
     }
   }

@@ -57,7 +57,8 @@ def probe(b: Probe) -> dict:
     """Grabs one picture and says what this camera is good for."""
     src = None
     try:
-        src = Source(b.type, b.source, b.scope)
+        # This picture becomes the camera's idea of a clean table, so the demo always gives its tidy, empty room.
+        src = Source(b.type, b.source, "" if b.type == "demo" else b.scope)
         frame = src.wait_first()
     except SourceError as e:
         raise HTTPException(422, str(e)) from e
@@ -65,8 +66,9 @@ def probe(b: Probe) -> dict:
         if src:
             src.close()
     assert manager
-    safe, _ = faces.blur(frame, manager.detector.detect(frame))
-    return {"snapshot": data_url(safe, 90), "report": report(frame, b.role, b.polygons)}
+    people = manager.detector.detect(frame)
+    safe, _ = faces.blur(frame, people)
+    return {"snapshot": data_url(safe, 90), "report": {**report(frame, b.role, b.polygons), "people": len(people)}}
 
 
 @app.get("/frame/{camera_id}", dependencies=[Depends(secret)])

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { AiTask } from './provider';
+import { nameAll } from './glossary';
+import { BadOutput, type AiTask } from './provider';
 
 export const TOPICS = ['taste', 'portion', 'delay', 'hygiene', 'staff', 'price', 'ambience'] as const;
 export type Topic = (typeof TOPICS)[number];
@@ -33,12 +34,12 @@ export const sentimentTask: AiTask<{ comment: string; overall?: number | null },
 };
 
 // ---------- Dish descriptions (MENU-05) ----------
-export interface DishInput { name: string; diet: string; spiceLevel: number; ingredients: string[] }
+export interface DishInput { name: string; nameHi?: string; nameTe?: string; diet: string; spiceLevel: number; ingredients: string[] }
 export interface Described { en: string; hi: string; te: string }
 const SPICE = { en: ['', 'mildly spiced', 'medium spicy', 'hot and spicy'], hi: ['', 'हल्का मसालेदार', 'मध्यम तीखा', 'तीखा'], te: ['', 'తేలికపాటి కారం', 'మధ్యస్థ కారం', 'ఘాటైన కారం'] };
 const facts = (i: DishInput) => `${i.name}. ${i.diet === 'veg' ? 'Vegetarian' : i.diet === 'egg' ? 'Contains egg' : 'Non-vegetarian'}${i.spiceLevel ? `, ${SPICE.en[i.spiceLevel]}` : ''}.${i.ingredients.length ? ` Main ingredients: ${i.ingredients.join(', ')}.` : ''}`;
 export const describeTask: AiTask<DishInput, Described> = {
-  name: 'dish_description', kind: 'text', maxTokens: 500,
+  name: 'dish_description', kind: 'writing', maxTokens: 500,
   schema: z.object({ en: z.string().min(10).max(300), hi: z.string().regex(/[\u0900-\u097F]{3}/).max(400), te: z.string().regex(/[\u0C00-\u0C7F]{3}/).max(400) }),
   prompt: (i) => ({
     system: 'You write menu descriptions for an Indian restaurant. One sentence, 8 to 18 words, plain and appetising. Mention only the facts given; do not invent ingredients, health claims or prices. Reply with JSON: en (English), hi (the same sentence in Hindi, Devanagari script), te (the same sentence in Telugu, Telugu script).',
@@ -47,11 +48,11 @@ export const describeTask: AiTask<DishInput, Described> = {
   fallback: (i) => {
     const top = i.ingredients.slice(0, 3).map((x) => x.toLowerCase());
     const list = top.length > 1 ? `${top.slice(0, -1).join(', ')} and ${top.at(-1)}` : top[0];
-    const s = i.spiceLevel;
+    const s = i.spiceLevel, hi = nameAll(i.ingredients.slice(0, 3), 'hi'), te = nameAll(i.ingredients.slice(0, 3), 'te');
     return {
       en: `${i.name}${list ? ` made with ${list}` : ', freshly made to order'}${s ? `, ${SPICE.en[s]}` : ''}.`,
-      hi: `${i.name}, ताज़ा और ऑर्डर पर तैयार${s ? `, ${SPICE.hi[s]}` : ''}।`,
-      te: `${i.name}, తాజాగా ఆర్డర్‌పై తయారు చేసినది${s ? `, ${SPICE.te[s]}` : ''}.`,
+      hi: `${i.nameHi || i.name}, ${hi ? `${hi} से बना` : 'ताज़ा और ऑर्डर पर तैयार'}${s ? `, ${SPICE.hi[s]}` : ''}।`,
+      te: `${i.nameTe || i.name}, ${te ? `${te}తో చేసినది` : 'తాజాగా ఆర్డర్‌పై తయారు చేసినది'}${s ? `, ${SPICE.te[s]}` : ''}.`,
     };
   },
 };
@@ -67,6 +68,11 @@ const TOOL_WORDS: [RegExp, ToolChoice['tool']][] = [
   [/attendance|absent|staff|waiter|who (worked|came)|leave|कर्मचारी|సిబ్బంది/i, 'staff_attendance'], [/(top|best|worst|popular|sell\w*|least|most).*(dish|item|food|menu)|(dish|item)e?s?.*(sell|sold|popular)|व्यंजन|డిష్|వంటక/i, 'top_dishes'],
   [/(sales|revenue|orders?).*(each day|by day|per day|daily|day.?wise|trend)/i, 'sales_by_day'], [/sale|sell|sold|revenue|earn|turnover|bills?|collection|income|upi|cash|बिक्री|कमाई|అమ్మక/i, 'sales_summary'],
 ];
+/** Words that settle the period, count or direction are read by rule. The benchmark showed models get "last week" wrong more often than the report itself. */
+export function explicit(question: string): Partial<ToolChoice> {
+  const range = RANGE_WORDS.find(([re]) => re.test(question))?.[1], n = question.match(/\b(?:top|best|worst|bottom|last)\s+(\d{1,2})\b(?!\s*days)/i)?.[1];
+  return { ...(range ? { range } : {}), ...(n ? { limit: Math.min(20, Math.max(1, +n)) } : {}), ...(/worst|least|bottom|lowest/i.test(question) ? { order: 'worst' as const } : {}) };
+}
 export const askTask: AiTask<{ question: string }, ToolChoice> = {
   name: 'ask_your_data', kind: 'text', maxTokens: 80,
   schema: z.object({ tool: z.enum(TOOLS), range: z.enum(RANGES), limit: z.number().int().min(1).max(20), order: z.enum(['best', 'worst']) }),
@@ -90,8 +96,14 @@ const LANG_NAME = { en: 'English', hi: 'Hindi in Devanagari script', te: 'Telugu
 const tag = (s: string) => `#${s.replace(/[^\p{L}\p{M}\p{N}]+/gu, '')}`;
 export const cleanTags = (l: string[]) => [...new Set(l.map(tag).filter((t) => t.length > 2))].slice(0, 12);
 export const captionTask: AiTask<CaptionInput, Caption> = {
-  name: 'instagram_caption', kind: 'text', maxTokens: 350,
+  name: 'instagram_caption', kind: 'writing', maxTokens: 350,
   schema: z.object({ caption: z.string().min(10).max(900), hashtags: z.array(z.string().max(60)).min(3).max(15) }),
+  // Models like to turn "BIRYANI15" into "15% off". Every number in the caption must come from the owner.
+  check: (i, o) => {
+    const given: string[] = `${i.dish} ${i.offer} ${i.restaurant}`.match(/\d+/g) ?? [], text = i.couponCode ? o.caption.replaceAll(i.couponCode, '') : o.caption;
+    const invented = (text.match(/\d+/g) ?? []).filter((n) => !given.includes(n));
+    if (invented.length) throw new BadOutput(`The caption made up a number: ${invented.join(', ')}`);
+  },
   prompt: (i) => ({
     system: `You write Instagram captions for an Indian restaurant in ${LANG_NAME[i.lang]}. Two or three short sentences, warm and plain. Use only the facts given: no invented prices, dates, discounts or health claims. If a coupon code is given, include it exactly. Reply with JSON: caption, hashtags (5 to 8, each starting with #).`,
     user: `Restaurant: ${i.restaurant}${i.city ? `, ${i.city}` : ''}\n${i.dish ? `Dish: ${i.dish}\n` : ''}${i.offer ? `Offer: ${i.offer}\n` : ''}${i.couponCode ? `Coupon code: ${i.couponCode}` : ''}`,

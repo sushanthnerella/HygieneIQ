@@ -7,6 +7,7 @@ import { decrypt, encrypt } from '../crypto';
 import { prisma } from '../db';
 import { bad, conflict, must, notFound } from '../errors';
 import { deleteFile, fileResponse, readFile, saveFile } from '../files';
+import { buildPdf } from '../pdf';
 import { COMPLY, FLOOR, MANAGE } from '../roles';
 import { onDaily, onMinute } from '../schedule';
 import { zDataUrl, zName, zText } from '../validate';
@@ -91,6 +92,15 @@ staff('DELETE /cameras/:id', MANAGE, F, async ({ ctx, params }) => {
   if (cam.snapshotFileId) await deleteFile(ctx, cam.snapshotFileId);
   ctx.emit({ type: 'camera' });
 });
+/** Notice for the wall (PRD section 13). Filled in from the restaurant's own settings. */
+staff('GET /cameras/notice.pdf', MANAGE, F, async ({ ctx: c }) => fileResponse(await buildPdf((d) => {
+  d.rect(30, 30, d.page.width - 60, d.page.height - 60).lineWidth(4).strokeColor('#17352b').stroke();
+  d.y = 110;
+  d.font('B').fontSize(44).fillColor('#17352b').text('CCTV in use', { align: 'center' }).moveDown(0.6).fillColor('black').font('R').fontSize(16);
+  for (const x of ['Cameras in this restaurant help us keep tables and the kitchen clean, and keep people safe.', 'We do not use face recognition. Faces are blurred in any picture we keep for hygiene checks.', `Those pictures are deleted after ${c.settings.evidenceRetentionDays} days.`]) d.text(x, 80, d.y, { width: d.page.width - 160, align: 'center' }).moveDown(0.8);
+  d.moveDown().font('B').text('Questions, or want your data removed?', { align: 'center' }).font('R').text([c.outlet.name, c.outlet.phone].filter(Boolean).join(', '), { align: 'center' });
+  d.moveDown(3).fontSize(9).fillColor('#555555').text('Template. Check it with your legal adviser, and translate it for your guests and staff.', { align: 'center' });
+}), 'application/pdf', 'cctv-notice.pdf', 'no-store'));
 /** Latest picture, already face-blurred by the vision service. */
 staff('GET /cameras/:id/live.jpg', MANAGE, F, async ({ ctx, params }) => {
   await get(ctx, params.id);

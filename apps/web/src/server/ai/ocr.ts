@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { z } from 'zod';
+import type { Ctx } from '../ctx';
+import { runAi } from './index';
 import type { AiTask } from './provider';
 
 /** Reads text with the Tesseract program. Returns '' when it is not installed; people can always type the fields. */
@@ -101,3 +103,22 @@ export const certificateTask: AiTask<Img, CertFields> = {
 };
 /** Models sometimes return "" or a different date layout; bring every date back to YYYY-MM-DD or null. */
 export const cleanDates = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).map(([k, v]) => (/On$/.test(k) ? [k, zOptDate.parse(v)] : [k, v]))) as T;
+
+/**
+ * Exact reader first. Tesseract answers in under a second and never invents digits; in the ADR-101 benchmark a vision
+ * model dropped a digit from a licence number without any sign of doubt. The model is asked only when a field is missing.
+ */
+export async function readLabel(c: Ctx, i: Img) {
+  const quick = parseLabel(await read(i));
+  if (quick.name && quick.batchNo && quick.expiresOn) return { data: quick, model: 'tesseract', fallbackUsed: false };
+  const r = await runAi(c, labelTask, i), d = cleanDates(r.data);
+  return { data: { name: d.name || quick.name, batchNo: quick.batchNo || d.batchNo, expiresOn: quick.expiresOn ?? d.expiresOn }, model: r.model, fallbackUsed: r.fallbackUsed };
+}
+export async function readCertificate(c: Ctx, i: Img) {
+  const quick = parseCertificate(await read(i));
+  if (quick.type !== 'other' && quick.number && quick.expiresOn) return { data: quick, model: 'tesseract', fallbackUsed: false };
+  const r = await runAi(c, certificateTask, i), d = cleanDates(r.data);
+  const type = quick.type === 'other' ? d.type : quick.type;
+  const number = quick.number || (type === 'fssai_licence' && !/^\d{14}$/.test(d.number) ? '' : d.number); // FSSAI numbers have exactly 14 digits
+  return { data: { type, number, issuedOn: quick.issuedOn ?? d.issuedOn, expiresOn: quick.expiresOn ?? d.expiresOn }, model: r.model, fallbackUsed: r.fallbackUsed };
+}

@@ -50,6 +50,21 @@ describe('TC-MENU-04 description writer', () => {
     expect(r.data.hi).toMatch(/[\u0900-\u097F]/);
     expect(r.data.te).toMatch(/[\u0C00-\u0C7F]/);
     expect(r.fallbackUsed).toBe(true);
+    expect(r.data.hi).toContain('पनीर और दही');
+  });
+  it('keeps a model away from Hindi and Telugu ingredients, and never lists only some of them', async () => {
+    const http = await import('node:http');
+    const srv = http.createServer((_q, x) => x.end(JSON.stringify({ message: { content: '{"en":"Brinjal in peanut gravy.","hi":"भिंडी वाली डिश","te":"బంగాళదుంప కూర"}' } })));
+    await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
+    Object.assign(process.env, { AI_PROVIDER: 'ollama', OLLAMA_URL: `http://127.0.0.1:${(srv.address() as { port: number }).port}` });
+    const ask = async (ingredients: string[]) => (await t.owner.post('/ai/describe', { name: 'Gutti Vankaya', ingredients })).body.data;
+    const d = await ask(['Brinjal', 'Peanuts', 'Tamarind']);
+    expect(d.en).toBe('Brinjal in peanut gravy.');
+    expect(d.hi).toContain('बैंगन, मूंगफली और इमली');
+    expect(d.te).toContain('వంకాయ, వేరుశెనగ మరియు చింతపండు');
+    expect((await ask(['Brinjal', 'Dragonfruit'])).hi).not.toContain('बैंगन');
+    srv.close();
+    process.env.AI_PROVIDER = 'fallback';
   });
 });
 
@@ -130,6 +145,17 @@ describe('TC-AI-02 ask your data', () => {
     expect(await prisma.bill.count()).toBe(n);
   });
   it.each([['How much did we sell yesterday?', 'sales_summary'], ['Which items are expiring soon?', 'expiring_stock'], ['When will it be busy this weekend?', 'forecast'], ['What do customers complain about?', 'ratings'], ['worst selling dishes this month', 'top_dishes'], ['pending licences', 'compliance_due']])('%s', async (q, tool) => expect((await ask(q)).tool).toBe(tool));
+  it('reads "last week" and "top 3" itself, even if a model answers otherwise', async () => {
+    const http = await import('node:http');
+    const srv = http.createServer((_q, x) => x.end(JSON.stringify({ message: { content: '{"tool":"top_dishes","range":"last_7_days","limit":5,"order":"best"}' } })));
+    await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
+    Object.assign(process.env, { AI_PROVIDER: 'ollama', OLLAMA_URL: `http://127.0.0.1:${(srv.address() as { port: number }).port}` });
+    const r = await ask('top 3 dishes last week');
+    srv.close();
+    process.env.AI_PROVIDER = 'fallback';
+    expect(r).toMatchObject({ range: { from: '2026-12-14', to: '2026-12-20' } });
+    expect(r.rows).toHaveLength(3);
+  });
   it('says so when it cannot help', async () => expect(await ask('What is the capital of France?')).toMatchObject({ tool: 'none', refused: false }));
   it('a model cannot reach beyond the listed read-only tools', async () => {
     const { runTool } = await import('@/server/modules/ask');

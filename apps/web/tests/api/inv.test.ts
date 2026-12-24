@@ -75,3 +75,20 @@ describe('TC-INV-03 recipe deduction', () => {
     expect(await prisma.stockMovement.count({ where: { ingredientId: paneer, type: 'short' } })).toBe(1);
   });
 });
+
+describe('label reading order (ADR-101)', () => {
+  it('trusts the exact reader over the model, and never keeps a licence number of the wrong length', async () => {
+    const http = await import('node:http');
+    const srv = http.createServer((_q, r) => r.end(JSON.stringify({ message: { content: '{"type":"fssai_licence","number":"1362601200123","issuedOn":null,"expiresOn":"2027-01-07"}' } })));
+    await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
+    Object.assign(process.env, { AI_PROVIDER: 'ollama', OLLAMA_URL: `http://127.0.0.1:${(srv.address() as { port: number }).port}` });
+    const url = (f: string) => `data:image/jpeg;base64,${fs.readFileSync(`tests/fixtures/${f}`).toString('base64')}`;
+    const good = (await t.owner.post('/documents/ocr', { dataUrl: url('cert-fssai.jpg') })).body;
+    expect(good).toMatchObject({ model: 'tesseract', data: { number: '13626012000123' } });
+    const blank = (await t.owner.post('/documents/ocr', { dataUrl: url('eval/clean-t1-0.jpg') })).body; // nothing readable: the model is asked
+    expect(blank.model).not.toBe('tesseract');
+    expect(blank.data).toMatchObject({ number: '', expiresOn: '2027-01-07' });
+    srv.close();
+    process.env.AI_PROVIDER = 'fallback';
+  });
+});

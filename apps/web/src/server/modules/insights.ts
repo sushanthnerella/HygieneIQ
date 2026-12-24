@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { formatPaise } from '@/lib/money';
 import { addDays, daysBetween, formatDay, weekday, zonedDayStart } from '@/lib/time';
 import { runAi } from '../ai';
-import { describeTask } from '../ai/tasks';
+import { describeTask, type Described } from '../ai/tasks';
 import { ollamaUp } from '../ai/provider';
 import { open, staff } from '../api/router';
 import type { CustomerCtx } from '../api/access';
@@ -57,7 +57,11 @@ open<undefined, CustomerCtx>('GET /c/suggest', 'customer', {}, async ({ ctx: { c
 });
 
 // ---------- MENU-05 ----------
-staff('POST /ai/describe', MANAGE, { ...F, body: z.object({ name: zName(120), diet: z.enum(['veg', 'nonveg', 'egg']).default('veg'), spiceLevel: z.number().int().min(0).max(3).default(0), ingredients: z.array(zText(60)).max(20).default([]) }) }, ({ ctx, body }) => runAi(ctx, describeTask, body));
+staff('POST /ai/describe', MANAGE, { ...F, body: z.object({ name: zName(120), nameHi: zText(120).optional(), nameTe: zText(120).optional(), diet: z.enum(['veg', 'nonveg', 'egg']).default('veg'), spiceLevel: z.number().int().min(0).max(3).default(0), ingredients: z.array(zText(60)).max(20).default([]) }) }, async ({ ctx, body }) => {
+  const r = await runAi(ctx, describeTask, body), safe = describeTask.fallback(body) as Described;
+  for (const l of ['en', 'hi', 'te'] as const) if (!env.describeLangs.includes(l)) r.data[l] = safe[l];
+  return r;
+});
 
 // ---------- MENU-06 ----------
 const ADVICE = {
@@ -116,5 +120,5 @@ onDaily('owner-digest', 8, async (c) => {
 staff('GET /ai/status', MANAGE, F, async ({ ctx }) => {
   const runs = await ctx.db.aiRun.findMany({ orderBy: { createdAt: 'desc' }, take: 200 });
   const up = env.aiProvider !== 'fallback' && (await ollamaUp());
-  return { mode: env.aiProvider, ollama: up, textModel: env.textModel, visionModel: env.visionModel, runs: runs.slice(0, 15), total: runs.length, fallbacks: runs.filter((r) => r.fallbackUsed).length };
+  return { mode: env.aiProvider, ollama: up, textModel: env.textModel, writingModel: env.writingModel, visionModel: env.visionModel, runs: runs.slice(0, 15), total: runs.length, fallbacks: runs.filter((r) => r.fallbackUsed).length };
 });

@@ -53,3 +53,23 @@ Every step taken during the autonomous build, in order, for review. Decisions an
 
 1. Wrote `TC-MKT-01` and `TC-PORT-01..02` first. One test was wrong (it added a manager after exporting) and was corrected to compare with the moment of export.
 2. Built captions, posts, schedule, coupons, campaigns, self-serve sign-up, the encrypted export file and its import command, and a small screen for HygieneIQ staff to switch modules per restaurant.
+
+## M7 finished: model benchmark
+
+1. Ran all seven candidate models on the app's own prompts, partly while other tests were running, then re-measured the winner alone.
+2. Read the answers, not only the scores. That showed wrong ingredients in Hindi and Telugu, a dropped licence digit and an invented discount, and changed the design (ADR-101).
+3. Checked descriptions, chat, captions and table checks through the running app with the real model.
+
+## M10: Local PC
+
+1. Wrote `TC-ONP-01..02` and printer tests first, then backup and restore, ESC/POS printing, and the install, update, import and Ollama scripts.
+2. Ran a full service cycle in a browser with the network removed.
+3. Ran the installer in a clean copy. It failed at once when the PC had no local network address, and my first restore check compared two empty files. Both fixed.
+4. Ran nine API test files on a real Postgres 16. All pass, including simultaneous invoice numbers. (Two failed at first only because the test files shared one message queue.)
+
+## M11: Polish
+
+1. Wrote Hindi and Telugu for every guest, waiter and kitchen screen, with a test that catches missing ones.
+2. Built the demo control panel, app icons, demo script and operating guide.
+3. Re-read PRD §13 and closed three privacy gaps (ADR-118).
+4. The full demo test found a real hazard: a camera reference picture taken while a table was dirty made the camera treat dirty as clean. The demo now always uses its tidy room, and the app warns when people are in a reference picture.

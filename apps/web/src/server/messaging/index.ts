@@ -1,4 +1,5 @@
 import type { Lang } from '@/lib/i18n';
+import { singular } from '@/lib/plural';
 import type { Ctx } from '../ctx';
 import { prisma } from '../db';
 import { publish } from '../bus';
@@ -20,10 +21,11 @@ export async function sendMessage(c: Ctx, m: Outgoing) {
     if (!cu?.consentMarketing) return null; // opted-in customers only, checked at the last moment
   }
   const tpl = await c.db.messageTemplate.findFirst({ where: { type: m.type, lang } });
+  const text = fill(tpl?.body ?? TEMPLATES[m.type][lang], m.vars);
   const row = await c.db.message.create({
     data: {
       outletId: c.outletId, channel: m.channel, type: m.type, category: marketing ? 'marketing' : 'transactional', recipient: m.to, recipientName: m.toName ?? '', lang,
-      template: `${m.type}.${lang}`, body: fill(tpl?.body ?? TEMPLATES[m.type][lang], m.vars), link: m.link ?? '', payload: { ...m.payload, vars: m.vars }, createdAt: c.now(),
+      template: `${m.type}.${lang}`, body: lang === 'en' ? singular(text) : text, link: m.link ?? '', payload: { ...m.payload, vars: m.vars }, createdAt: c.now(),
     },
   });
   c.emit({ type: 'message' });

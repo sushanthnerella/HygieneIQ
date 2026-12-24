@@ -10,6 +10,8 @@ import { certificateTask, cleanDates, labelTask } from './ocr';
 import { OllamaProvider, type AiTask } from './provider';
 import { askTask, describeTask, sentimentTask, type Sentiment, type ToolChoice } from './tasks';
 
+/** BENCH_QUICK=1 runs a third of the pictures, for models too slow to test in full on a CPU. */
+const quick = process.env.BENCH_QUICK === '1';
 const root = path.resolve(process.cwd(), '../..');
 const fx = (f: string) => fs.readFileSync(path.join(root, 'apps/web/tests/fixtures', f));
 const url = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
@@ -30,7 +32,7 @@ const med = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0;
 async function main() {
   const [kind, ...models] = process.argv.slice(2);
   for (const model of models) {
-    const p = new OllamaProvider({ textModel: model, visionModel: model, ollamaUrl: url, timeoutMs: 240_000 });
+    const p = new OllamaProvider({ textModel: model, visionModel: model, writingModel: model, ollamaUrl: url, timeoutMs: 240_000 });
     const lat: Record<string, number[]> = {};
     let calls = 0, valid = 0;
     const notes: string[] = [];
@@ -50,16 +52,17 @@ async function main() {
     } else {
       const tc = JSON.parse(fs.readFileSync(path.join(root, 'services/vision/app/table_check.json'), 'utf8'));
       const table: AiTask<string, { items: boolean; confidence: number }> = { name: 'table_check', kind: 'vision', maxTokens: 60, schema: z.object({ items: z.boolean(), confidence: z.number() }), prompt: (images) => ({ system: tc.system, user: tc.user, images: [images] }), fallback: () => ({ items: false, confidence: 0 }) };
-      const crops = fs.readdirSync(path.join(root, 'apps/web/tests/fixtures/eval')).filter((f) => f.endsWith('.jpg'));
+      const crops = fs.readdirSync(path.join(root, 'apps/web/tests/fixtures/eval')).filter((f) => f.endsWith('.jpg')).filter((_, i, a) => !quick || i % (a.length / 4) === 0);
+      const [labels, certs] = quick ? [LABELS.slice(0, 1), CERTS.slice(0, 1)] : [LABELS, CERTS];
       await go(table, fx(`eval/${crops[0]}`).toString('base64'), 'warm'); lat.table_check = []; calls = valid = 0;
       let t = 0, l = 0, c = 0;
       for (const f of crops) { const r = await go(table, fx(`eval/${f}`).toString('base64'), f); if (r && r.items === f.startsWith('dirty')) t++; else notes.push(`${f} -> ${r?.items}`); }
-      for (const [f, b, e] of LABELS) { const r = await go(labelTask, { image: fx(f), mime: 'image/jpeg' }, f); const d = r && cleanDates(r); if (d?.batchNo.toUpperCase() === b) l++; if (d?.expiresOn === e) l++; notes.push(`${f} ${JSON.stringify(d)}`); }
-      for (const [f, ty, e] of CERTS) { const r = await go(certificateTask, { image: fx(f), mime: 'image/jpeg' }, f); const d = r && cleanDates(r); if (d?.type === ty) c++; if (d?.expiresOn === e) c++; notes.push(`${f} ${JSON.stringify(d)}`); }
-      Object.assign(score, { table: `${t}/${crops.length}`, labelFields: `${l}/${LABELS.length * 2}`, certFields: `${c}/${CERTS.length * 2}` });
+      for (const [f, b, e] of labels) { const r = await go(labelTask, { image: fx(f), mime: 'image/jpeg' }, f); const d = r && cleanDates(r); if (d?.batchNo.toUpperCase() === b) l++; if (d?.expiresOn === e) l++; notes.push(`${f} ${JSON.stringify(d)}`); }
+      for (const [f, ty, e] of certs) { const r = await go(certificateTask, { image: fx(f), mime: 'image/jpeg' }, f); const d = r && cleanDates(r); if (d?.type === ty) c++; if (d?.expiresOn === e) c++; notes.push(`${f} ${JSON.stringify(d)}`); }
+      Object.assign(score, { table: `${t}/${crops.length}`, labelFields: `${l}/${labels.length * 2}`, certFields: `${c}/${certs.length * 2}` });
     }
     const ps = (await (await fetch(`${url}/api/ps`)).json()) as { models: { name: string; size: number }[] };
-    const row = { at: new Date().toISOString(), kind, model, score, json: `${valid}/${calls}`, medianSec: Object.fromEntries(Object.entries(lat).map(([k, v]) => [k, +(med(v) / 1000).toFixed(1)])), ramGB: +((ps.models.find((m) => m.name.startsWith(model))?.size ?? 0) / 1e9).toFixed(1), notes };
+    const row = { at: new Date().toISOString(), kind, model, quick, score, json: `${valid}/${calls}`, medianSec: Object.fromEntries(Object.entries(lat).map(([k, v]) => [k, +(med(v) / 1000).toFixed(1)])), ramGB: +((ps.models.find((m) => m.name.startsWith(model))?.size ?? 0) / 1e9).toFixed(1), notes };
     fs.appendFileSync(path.join(root, 'docs/benchmarks/results.jsonl'), JSON.stringify(row) + '\n');
     console.log(JSON.stringify({ ...row, notes: undefined }));
     await fetch(`${url}/api/generate`, { method: 'POST', body: JSON.stringify({ model, keep_alive: 0 }) });

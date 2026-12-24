@@ -7,7 +7,8 @@ import path from 'node:path';
 export default function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hiq-test-'));
   const file = path.join(dir, 'template.db');
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: `file:${file}` }, stdio: 'pipe' });
+  if (process.env.TEST_POSTGRES_URL) fs.writeFileSync(file, '');
+  else execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: `file:${file}` }, stdio: 'pipe' });
   process.env.HIQ_TEST_DIR = dir;
   return () => fs.rmSync(dir, { recursive: true, force: true });
 }

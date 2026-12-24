@@ -85,6 +85,45 @@ Required agent ADRs during the build:
 
 ---
 
+### ADR-101: AI Model Benchmark & Selection
+- **Timestamp / Milestone:** 2026-12-24 06:10 IST · M7
+- **Context:** Pick local models that run on a refurbished PC. All seven candidates were pulled and run with Ollama 0.40.25 on 4 Xeon cores at 2.1 GHz with 16 GB RAM, as a CPU-only install. Prompts and code are the app's own (`apps/web/src/server/ai/bench.ts`). Raw answers are in `docs/benchmarks/results.jsonl`.
+
+  **Text** (10 reviews in English, Hindi, Telugu and Hinglish; 12 owner questions)
+
+  | Model | RAM | Valid JSON | Mood | Topic | Right report | Right period | Seconds per question |
+  |---|---|---|---|---|---|---|---|
+  | qwen2.5:3b | 2.5 GB | 24/24 | 10/10 | 9/10 | 10/12 | 9/12 | 2.9 * |
+  | qwen3:4b | 3.6 GB | 24/24 | 10/10 | 10/10 | **12/12** | 8/12 | 3.8 * |
+  | qwen2.5:7b-instruct | 5.2 GB | 24/24 | 10/10 | 10/10 | **12/12** | 9/12 | 5.2 * |
+  | **gemma3:4b** | **2.9 GB** | 24/24 | 10/10 | 10/10 | 11/12 | **10/12** | 5.0 |
+
+  **Photos** (12 table crops from drawn scenes, 2 labels, 2 certificates; the two largest models got a third of the set)
+
+  | Model | RAM | Table clean or dirty | Label fields | Certificate type and date | Seconds per table |
+  |---|---|---|---|---|---|
+  | qwen2.5vl:3b | 3.1 GB | 10/12 | 4/4 | 4/4 | 29.7 * |
+  | **gemma3:4b** | **2.9 GB** | **12/12** | 4/4 | 4/4 | **25.8** |
+  | qwen2.5vl:7b | 5.8 GB | 4/4 | 2/2 | 2/2 | 40.3 |
+  | gemma3:12b | 8.2 GB | 3/4 (1 crash) | 2/2 | 2/2 | 35.4 |
+
+  \* Measured while tests were running on the same cores, so these times are too high. Accuracy is not affected. The rows without a star ran with less or no other load, but these figures are still only a rough guide to speed.
+
+- **What the scores hide** (found by reading the answers):
+  1. **Hindi and Telugu.** All Qwen models wrote near-nonsense ("Chicken Dum Biryani" became "silver ... no job"). Gemma is fluent, but in Telugu it wrote potato for brinjal and asafoetida for tamarind, and in one of two Hindi runs it wrote okra for brinjal. On a menu that is an allergy risk.
+  2. **Digits.** gemma3:4b dropped one digit from a 14-digit FSSAI number with no sign of doubt. Tesseract read it correctly in under a second.
+  3. **Invented discounts.** Given the code BIRYANI15, Gemma wrote "15% off".
+  4. **Memory.** gemma3:12b was killed twice for lack of memory when a second model was loaded. It reached 10.7 GB in use.
+- **Decision:**
+  - **`gemma3:4b` for everything**, so only one 2.9 GB model stays in memory. Each job's model can be changed: `OLLAMA_TEXT_MODEL`, `OLLAMA_WRITING_MODEL`, `OLLAMA_VISION_MODEL`.
+  - Labels and certificates: Tesseract first; the model only fills missing fields; an FSSAI number must have 14 digits.
+  - Dish descriptions: the model writes English only. Hindi and Telugu come from a template with a fixed ingredient list. Captions: English and Hindi from the model, Telugu from a template.
+  - A caption containing a number the owner did not give is rejected.
+  - Owner chat: the model picks the report; words like "last week" and "top 5" are read by rule.
+  - The built-in rules (`FallbackAIProvider`) take over whenever Ollama is off, slow or wrong.
+- **Rationale & Trade-offs:** This departs from ADR-002, which expected Qwen for text. qwen3:4b picks reports slightly better (12 against 11) but would add 3.6 GB and cannot write Hindi. The larger models gave no measurable gain on these fixtures. **Limits:** the set is small, and the table crops are drawn, not real CCTV. `scripts/ollama-setup.sh --all` repeats all of this on the target PC.
+- **Verification:** `docs/benchmarks/results.jsonl`; `tests/unit/ai-provider.test.ts` (against a stand-in Ollama); live check of descriptions, chat, captions and table checks through the running app.
+
 ### ADR-102: Stack, Database & Realtime Choice
 - **Timestamp / Milestone:** 2026-12-23 23:10 · M0
 - **Context:** One codebase must run as multi-tenant SaaS and on a single refurbished PC with no internet.
@@ -198,3 +237,20 @@ Required agent ADRs during the build:
 - **Decision:** One file with every record and photo of one restaurant, compressed and locked with a passphrase (AES-256-GCM, scrypt). IDs and the QR secret are kept, so invoices, history and QR signatures stay identical. Bank details are re-encrypted with the new machine's key. Import is all or nothing and refuses a PC that already has a restaurant.
 - **Rationale & Trade-offs:** The two copies do not sync; use one at a time. Printed QR codes contain the web address, so they must be reprinted when the address changes even though their signature stays valid.
 - **Verification:** `TC-PORT-02` compares a hash of every table, file, QR token and bank detail.
+
+### ADR-116: Local PC install, offline mode and backups
+- **Timestamp / Milestone:** 2026-12-24 05:50 IST · M10
+- **Decision:** System services on Ubuntu, not Docker, for the restaurant PC (a Docker Compose file is there for hosting). Messages that need the internet wait as "Waiting for internet" and go out when a connection check succeeds. Nightly backups are checked file by file before a restore, and the old data is moved aside, not deleted. The kitchen printer is driven directly over the network; if it is off, the manager is told and service goes on. Updates install only signed releases.
+- **Rationale & Trade-offs:** Fewer moving parts to support by phone. Backups stay on the PC until someone copies them; the optional cloud backup from PRD §11 is not built.
+- **Verification:** `TC-ONP-01` also runs in a real browser inside a network namespace with no internet. `TC-ONP-02`. The installer, backup, wipe and restore were run in a clean copy. **Not tested: the systemd part, which this build machine does not have, and a physical printer.**
+
+### ADR-117: Translations
+- **Timestamp / Milestone:** 2026-12-24 05:55 IST · M11
+- **Decision:** English text is the key, so anything untranslated shows in English. Every guest, waiter and kitchen screen is in Hindi and Telugu; a test fails if a new string is missed. The owner's back office has translated menus but English pages.
+- **Rationale & Trade-offs:** I wrote the translations. **A native reader should check them.**
+- **Verification:** `tests/unit/i18n.test.ts`.
+
+### ADR-118: Privacy gaps closed after re-reading PRD §13
+- **Timestamp / Milestone:** 2026-12-24 05:58 IST · M11
+- **Decision:** Consultants can open food-safety papers but not payslips. A guest's data can be deleted on request; bills stay for tax but no longer lead to a person. A CCTV notice can be printed.
+- **Verification:** `tests/api/privacy.test.ts`.

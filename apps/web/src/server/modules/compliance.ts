@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import type { ComplianceDocument } from '@prisma/client';
 import { addDays, dayKey, daysBetween, formatDateTime, formatDay, localMinutes, weekday, zonedDayStart } from '@/lib/time';
-import { runAi } from '../ai';
-import { DOC_TYPES, certificateTask, cleanDates, docTypes, type DocType } from '../ai/ocr';
+import { DOC_TYPES, docTypes, readCertificate, type DocType } from '../ai/ocr';
 import { staff } from '../api/router';
 import type { Ctx } from '../ctx';
 import { bad, conflict, must } from '../errors';
@@ -58,8 +57,7 @@ staff('POST /documents', COMPLY, { feature: 'compliance', body: docBody }, async
 staff('POST /documents/ocr', COMPLY, { feature: 'compliance', body: z.object({ dataUrl: zDataUrl }) }, async ({ ctx, body }) => {
   const image = decodeDataUrl(body.dataUrl), mime = sniff(image);
   if (!mime?.startsWith('image/')) throw bad('Take a photo of the certificate to read it. PDFs can be attached but not read.');
-  const r = await runAi(ctx, certificateTask, { image, mime });
-  return { data: cleanDates(r.data), model: r.model, fallbackUsed: r.fallbackUsed };
+  return readCertificate(ctx, { image, mime });
 });
 staff('GET /documents', COMPLY, { feature: 'compliance' }, async ({ ctx }) => {
   const [docs, people] = await Promise.all([ctx.db.complianceDocument.findMany({ where: { replaced: false }, orderBy: { expiresOn: 'asc' } }), ctx.db.staff.findMany({ where: { active: true }, select: { id: true, name: true, isFoodHandler: true } })]);

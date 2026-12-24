@@ -5,11 +5,12 @@ import { runAi } from '../ai';
 import { captionTask, cleanTags } from '../ai/tasks';
 import { staff } from '../api/router';
 import type { Ctx } from '../ctx';
+import { env } from '../env';
 import { bad, conflict, must } from '../errors';
 import { sendMessage } from '../messaging';
 import { MANAGE } from '../roles';
 import { onMinute } from '../schedule';
-import { zDay, zName, zPaise, zText } from '../validate';
+import { zDay, zName, zPaise, zPhone, zText } from '../validate';
 import { couponHooks } from './billing';
 import { runForecast } from './forecast';
 import { baseUrl } from './outlet';
@@ -65,7 +66,7 @@ staff('POST /marketing/caption', MANAGE, { ...F, body: z.object({ menuItemId: z.
   const m = body.menuItemId ? must(await ctx.db.menuItem.findUnique({ where: { id: body.menuItemId } }), 'Dish not found') : null;
   if (!m && !body.offer) throw bad('Choose a dish or describe the offer');
   const dish = m ? (body.lang === 'hi' && m.nameHi) || (body.lang === 'te' && m.nameTe) || m.name : '';
-  const r = await runAi(ctx, captionTask, { dish, offer: body.offer, couponCode: body.couponCode.toUpperCase(), lang: body.lang, restaurant: ctx.outlet.name, city: ctx.outlet.city });
+  const r = await runAi(ctx, captionTask, { dish, offer: body.offer, couponCode: body.couponCode.toUpperCase(), lang: body.lang, restaurant: ctx.outlet.name, city: ctx.outlet.city }, env.writingLangs.includes(body.lang) ? {} : { provider: 'fallback' });
   const code = body.couponCode.toUpperCase();
   // The code must be right whatever the model wrote.
   const caption = code && !r.data.caption.includes(code) ? `${r.data.caption} ${code}` : r.data.caption;
@@ -123,6 +124,14 @@ staff('POST /campaigns/:id/send', MANAGE, F, ({ ctx, params }) => ctx.tx(async (
   await c.audit('campaign.send', 'Campaign', p.id, undefined, { name: p.name, sent, skipped: a.withoutConsent });
   c.emit({ type: 'marketing' });
   return r;
+}));
+/** DPDP: erase a guest on request. Bills stay (tax records) but no longer lead to a person. */
+staff('POST /customers/forget', MANAGE, { body: z.object({ phone: zPhone }) }, ({ ctx, body }) => ctx.tx(async (c) => {
+  const cu = must(await c.db.customer.findFirst({ where: { phone: body.phone } }), 'No guest with this number');
+  await c.db.customer.update({ where: { id: cu.id }, data: { phone: `deleted-${cu.id}`, name: '', birthday: '', consentMarketing: false, consentTransactional: false } });
+  await c.db.message.updateMany({ where: { recipient: body.phone }, data: { recipient: 'deleted', recipientName: '', body: '(deleted on request)', link: '', payload: {} } });
+  await c.audit('customer.forget', 'Customer', cu.id);
+  c.emit({ type: 'marketing' });
 }));
 /** Rush-hour-avoidance: name the quietest dinner this week and a quiet afternoon slot to offer. */
 staff('GET /campaigns/quiet-times', MANAGE, F, async ({ ctx }) => {

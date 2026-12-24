@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { formatPaise } from '@/lib/money';
 import { addDays, dayKey, daysInMonth, formatDay, minutesToClock, weekday, zonedDayStart } from '@/lib/time';
 import { runAi } from '../ai';
-import { TOOLS, askTask, type ToolChoice } from '../ai/tasks';
+import { TOOLS, askTask, explicit, type ToolChoice } from '../ai/tasks';
 import { staff } from '../api/router';
 import type { Ctx } from '../ctx';
 import { bad } from '../errors';
@@ -92,5 +92,5 @@ staff('POST /ai/ask', MANAGE, { feature: 'ai', body: z.object({ question: zName(
   }
   const r = await runAi(ctx, askTask, body);
   if (r.data.tool === 'none') return { tool: 'none', refused: false, rows: [], answer: `I cannot answer that. ${HELP}`, model: r.model, fallbackUsed: r.fallbackUsed };
-  return { tool: r.data.tool, refused: false, ...(await runTool(ctx, r.data.tool, r.data)), model: r.model, fallbackUsed: r.fallbackUsed };
+  return { tool: r.data.tool, refused: false, ...(await runTool(ctx, r.data.tool, { ...r.data, ...explicit(body.question) })), model: r.model, fallbackUsed: r.fallbackUsed };
 });

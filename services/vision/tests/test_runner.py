@@ -1,8 +1,11 @@
+import base64
 from concurrent.futures import ThreadPoolExecutor
 
+import cv2
 import numpy as np
 import pytest
 
+from app import tabletop
 from app.detector import PersonDetector
 from app.runner import CameraWorker
 from app.scene import TABLES, render_dining, render_kitchen, render_store, table_polygon
@@ -113,5 +116,14 @@ def test_api_needs_the_shared_secret(monkeypatch):
         assert c.post("/probe", json=body).status_code == 401
         r = c.post("/probe", json=body, headers={"x-vision-secret": "s3cret"})
         assert r.status_code == 200 and r.json()["report"]["height"] == 480
+        # The reference picture shows the tidy, empty room even if the demo is in the middle of a meal.
+        DEMO.table("x", 5, "dirty")
+        DEMO.table("x", 4, "people")
+        r = c.post("/probe", json={**body, "source": "dining", "role": "dining"}, headers={"x-vision-secret": "s3cret"}).json()
+        ref = cv2.imdecode(np.frombuffer(base64.b64decode(r["snapshot"].split(",")[1]), np.uint8), cv2.IMREAD_COLOR)
+        assert tabletop.rules(tabletop.crop(render_dining({}, 0.0), POLYS["t5"]), tabletop.crop(ref, POLYS["t5"]))["items"] is False
+        assert r["report"]["people"] == 0
+        r = c.post("/probe", json={**body, "type": "file", "source": "dining-640x360.mp4", "role": "dining"}, headers={"x-vision-secret": "s3cret"}).json()
+        assert r["report"]["people"] > 0  # so the app can ask for a new picture of the empty room
         r = c.post("/probe", json={**body, "type": "http", "source": "http://127.0.0.1:1/x.jpg"}, headers={"x-vision-secret": "s3cret"})
         assert r.status_code == 422 and "No picture" in r.json()["detail"]

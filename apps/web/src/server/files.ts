@@ -45,6 +45,7 @@ export function fileResponse(data: Buffer, mime: string, name?: string, cache = 
   });
 }
 /** Staff ID, medical and payroll files are limited to the people who need them. */
-export function assertCanRead(c: Ctx, f: { sensitive: boolean }) {
-  if (f.sensitive && !['owner', 'manager', 'consultant'].includes(c.actor?.role ?? '')) throw forbidden();
+export function assertCanRead(c: Ctx, f: { sensitive: boolean; kind: string }) {
+  const ok = ['owner', 'manager', ...(f.kind === 'payslip' ? [] : ['consultant'])]; // consultants audit food safety, not pay
+  if (f.sensitive && !ok.includes(c.actor?.role ?? '')) throw forbidden();
 }

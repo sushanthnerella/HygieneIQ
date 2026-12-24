@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Card, Empty, Input, Load, Modal, PageHead, Select, Tabs, cx, formData, useAction, type Tone } from '@/components/ui';
+import { Badge, Button, Card, Empty, Input, Load, Modal, PageHead, Select, Tabs, btn, cx, formData, useAction, type Tone } from '@/components/ui';
 import { api, fileUrl, useApi } from '@/lib/client';
 import { useT } from '@/lib/i18n';
 import { useMe } from '@/lib/me';
@@ -8,7 +8,7 @@ import { formatDateTime } from '@/lib/time';
 
 type Pt = [number, number];
 interface Zone { kind: string; label: string; tableId: string | null; polygon: Pt[] }
-interface Cam { id: string; name: string; role: string; sourceType: string; sourceLabel: string; width: number; height: number; health: string; detections: string[]; snapshotFileId: string | null; zones: Zone[]; suitability: { score: number; tables: Record<string, { pixels: number; ok: boolean }>; uses: { key: string; label: string; rating: string; why: string; allowed: boolean }[] } | null }
+interface Cam { id: string; name: string; role: string; sourceType: string; sourceLabel: string; width: number; height: number; health: string; detections: string[]; snapshotFileId: string | null; zones: Zone[]; suitability: { score: number; people?: number; tables: Record<string, { pixels: number; ok: boolean }>; uses: { key: string; label: string; rating: string; why: string; allowed: boolean }[] } | null }
 const HEALTH: Record<string, [string, Tone]> = { ok: ['Working', 'green'], unknown: ['Waiting for first picture', 'grey'], offline: ['Offline', 'red'], frozen: ['Picture frozen', 'red'], too_dark: ['Too dark', 'amber'], blurred: ['Blurred', 'amber'], blocked_or_moved: ['Blocked or moved', 'red'] };
 const RATE: Record<string, [string, Tone]> = { good: ['Good', 'green'], moderate: ['Moderate', 'blue'], best_effort: ['Best effort', 'amber'], poor: ['Poor', 'red'], not_supported: ['Not supported', 'grey'] };
 const ROLE: Record<string, string> = { dining: 'Dining area', kitchen: 'Kitchen line', wash: 'Wash area, store or back door' };
@@ -59,10 +59,11 @@ function Cameras() {
   const [type, setType] = useState('rtsp');
   const [zones, setZones] = useState<Cam | null>(null);
   return <Load q={q}>{(d) => <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="max-w-[70ch] text-muted">{t('Up to {n} low-resolution cameras. No face recognition, and staff are never scored from video.', { n: d.max })}</p>{d.cameras.length < d.max ? <Button onClick={() => setAdd(true)}>{t('Add camera')}</Button> : <Badge>{t('{n} of {n} cameras in use', { n: d.max })}</Badge>}</div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="max-w-[70ch] text-muted">{t('Up to {n} low-resolution cameras. No face recognition, and staff are never scored from video.', { n: d.max })}</p><a className={btn('plain')} target="_blank" href={fileUrl('/cameras/notice.pdf')}>{t('CCTV notice (PDF)')}</a>{d.cameras.length < d.max ? <Button onClick={() => setAdd(true)}>{t('Add camera')}</Button> : <Badge>{t('{n} of {n} cameras in use', { n: d.max })}</Badge>}</div>
     {!d.cameras.length && <Empty>{t('Connect the low-resolution stream of a camera you already have.')}</Empty>}
     <div className="grid items-start gap-5 lg:grid-cols-2">{d.cameras.map((c) => <Card key={c.id} title={c.name} action={<Badge tone={HEALTH[c.health][1]}>{t(HEALTH[c.health][0])}</Badge>}>
       <LiveView cam={c} /><p className="mt-2 text-sm text-muted">{t(ROLE[c.role])}, {c.width > 0 && `${c.width}×${c.height}, `}{c.sourceType === 'demo' ? t('rendered demo scene') : c.sourceLabel}</p>
+      {c.role === 'dining' && !!c.suitability?.people && <p role="alert" className="mt-3 rounded-lg bg-turmeric-soft p-3 text-sm text-turmeric-ink">{t('People were in the reference picture. Take a new one when the tables are empty and clean, or the camera will misjudge them.')}</p>}
       {c.suitability ? <><h3 className="mt-4 mb-1 font-semibold">{t('What this camera can do')}</h3><ul className="divide-y divide-line">{c.suitability.uses.map((u) => <li key={u.key} className={cx('flex items-start gap-3 py-2', !u.allowed && 'text-muted')}><input type="checkbox" className="mt-1 size-5 shrink-0 accent-leaf" aria-label={t(u.label)} disabled={!u.allowed || busy} checked={c.detections.includes(u.key)} onChange={async (e) => { await run(() => api(`/cameras/${c.id}/detections`, 'PUT', { keys: e.target.checked ? [...c.detections, u.key] : c.detections.filter((k) => k !== u.key) })); q.reload(); }} /><span className="flex-1">{t(u.label)}<span className="block text-sm text-muted">{t(u.why)}</span></span><Badge tone={RATE[u.rating][1]}>{t(RATE[u.rating][0])}</Badge></li>)}</ul></> : <p className="mt-3 text-muted">{t('Waiting for the camera service to check this camera.')}</p>}
       <div className="mt-4 flex flex-wrap gap-2">{c.role !== 'wash' && <Button size="sm" tone="plain" disabled={!c.snapshotFileId} onClick={() => setZones(c)}>{c.role === 'dining' ? t('Mark tables') : t('Mark work area')}</Button>}<Button size="sm" tone="plain" busy={busy} onClick={async () => { await run(() => api(`/cameras/${c.id}/snapshot`, 'POST'), t('New reference picture saved')); q.reload(); }}>{t('Take new reference picture')}</Button><Button size="sm" tone="ghost" onClick={async () => { if (confirm(t('Remove this camera?'))) { await run(() => api(`/cameras/${c.id}`, 'DELETE')); q.reload(); } }}>{t('Remove')}</Button></div>
     </Card>)}</div>

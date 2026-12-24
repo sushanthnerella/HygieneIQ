@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import type { Ingredient, StockBatch } from '@prisma/client';
 import { addDays, daysBetween, formatDay, zonedDayStart } from '@/lib/time';
-import { runAi } from '../ai';
-import { cleanDates, labelTask } from '../ai/ocr';
+import { readLabel } from '../ai/ocr';
 import { staff } from '../api/router';
 import type { Ctx } from '../ctx';
 import { bad, conflict, must, notFound } from '../errors';
@@ -96,8 +95,8 @@ export function matchIngredient<T extends { id: string; name: string }>(label: s
 staff('POST /inventory/ocr', KITCHEN, { ...F, body: z.object({ dataUrl: zDataUrl }) }, async ({ ctx, body }) => {
   const image = decodeDataUrl(body.dataUrl), mime = sniff(image);
   if (!mime?.startsWith('image/')) throw bad('Take a photo of the label');
-  const r = await runAi(ctx, labelTask, { image, mime });
-  const data = cleanDates(r.data);
+  const r = await readLabel(ctx, { image, mime });
+  const data = r.data;
   return { data, ingredientId: matchIngredient(data.name, await ctx.db.ingredient.findMany({ where: { archived: false } }))?.id ?? null, model: r.model, fallbackUsed: r.fallbackUsed };
 });
 staff('POST /inventory/stock-in', KITCHEN, { ...F, body: z.object({ ingredientId: z.string(), qty, batchNo: zText(40).default(''), expiresOn: zDay.nullish(), costPaise: z.number().min(0).optional(), supplier: zText(100).default(''), dataUrl: zDataUrl.optional() }) }, async ({ ctx, body }) => {
