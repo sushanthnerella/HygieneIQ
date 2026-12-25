@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decrypt, encrypt, hashSecret, verifySecret } from '@/server/crypto';
+import { scryptSync } from 'node:crypto';
+import { decrypt, encrypt, hashSecret, needsRehash, verifySecret } from '@/server/crypto';
 import { addDays, dayKey, financialYear, localMinutes, zonedDayStart } from '@/lib/time';
 import { formatPaise, rupees } from '@/lib/money';
 import { handleApi } from '@/server/api';
@@ -13,10 +14,15 @@ describe('M0 kernel', () => {
     const last = c.at(-3) === 'A' ? 'B' : 'A';
     expect(() => decrypt(c.slice(0, -3) + last + c.slice(-2))).toThrow();
   });
-  it('hashes secrets', () => {
-    const h = hashSecret('4321');
-    expect(verifySecret('4321', h)).toBe(true);
-    expect(verifySecret('1234', h)).toBe(false);
+  it('hashes secrets with Argon2id, and still accepts the older hashes', async () => {
+    const h = await hashSecret('4321');
+    expect(h).toMatch(/^\$argon2id\$/);
+    expect(await verifySecret('4321', h)).toBe(true);
+    expect(await verifySecret('1234', h)).toBe(false);
+    const salt = Buffer.alloc(16, 7), old = `${salt.toString('hex')}:${scryptSync('4321', salt, 32).toString('hex')}`;
+    expect(await verifySecret('4321', old)).toBe(true);
+    expect(await verifySecret('1234', old)).toBe(false);
+    expect([needsRehash(old), needsRehash(h)]).toEqual([true, false]);
   });
   it('computes restaurant-local days in IST, not UTC', () => {
     const d = new Date('2026-12-23T20:00:00Z'); // 01:30 on the 24th in India

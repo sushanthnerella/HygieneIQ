@@ -198,7 +198,7 @@ open<undefined, CustomerCtx>('GET /c/bill', 'customer', {}, async ({ ctx: { c, s
 open<undefined, CustomerCtx>('POST /c/bill', 'customer', {}, async ({ ctx: { c, session } }) => billView(c, await c.tx((x) => issueBill(x, session.id, {}, null))));
 const zWa = z.object({ phone: zPhone, marketing: z.boolean().default(false) });
 open<typeof zWa, CustomerCtx>('POST /c/bill/whatsapp', 'customer', { body: zWa }, async ({ ctx, body }) => {
-  rateLimit(`wa ${ctx.session.id}`, 3, 300);
+  await rateLimit(`wa ${ctx.session.id}`, 3, 300);
   needWhatsapp();
   await ctx.c.tx(async (c) => {
     const b = must(await latestBill(c, ctx.session), 'Your bill is not ready yet');
@@ -226,7 +226,7 @@ async function linkFor(c: Ctx, p: Payment) {
   return { id: u.id, token: u.token, payUrl: u.payUrl, amountPaise: u.amountPaise, upiLink: upiLink(c.outlet, u, `Bill ${u.id.slice(-6)}`) };
 }
 open<undefined, CustomerCtx>('POST /c/bill/pay', 'customer', {}, async ({ ctx }) => {
-  rateLimit(`pay ${ctx.session.id}`, 20, 60);
+  await rateLimit(`pay ${ctx.session.id}`, 20, 60);
   const b = must(await issuedFor(ctx.c, ctx.session.id), 'Your bill is not ready yet');
   return startPayment(ctx.c, b.id);
 });

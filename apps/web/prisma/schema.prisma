@@ -49,6 +49,8 @@ model User {
   phone           String?      @unique
   email           String?      @unique
   passwordHash    String?
+  /// Shown once at sign-up. Lets an owner set a new password without email or SMS.
+  recoveryHash    String?
   isPlatformAdmin Boolean      @default(false)
   locale          String       @default("en")
   createdAt       DateTime     @default(now())
@@ -880,6 +882,8 @@ model Camera {
   role            String
   sourceType      String
   sourceEnc       String
+  /// Reached through the restaurant's camera link program, not directly from the server.
+  viaLink         Boolean      @default(false)
   fps             Float        @default(1)
   width           Int          @default(0)
   height          Int          @default(0)
@@ -893,6 +897,16 @@ model Camera {
   zones           CameraZone[]
 
   @@index([outletId])
+}
+
+/// The small program on the restaurant's own PC that connects cameras on its network to a hosted server. One per restaurant.
+model CameraLink {
+  id         String    @id @default(cuid())
+  outletId   String    @unique
+  keyHash    String    @unique
+  computer   String    @default("")
+  lastSeenAt DateTime?
+  createdAt  DateTime  @default(now())
 }
 
 model CameraZone {

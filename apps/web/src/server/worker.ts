@@ -8,9 +8,11 @@ import { escalateAlerts } from './modules/alerts';
 import './modules';
 import { createBackup } from './backup';
 import { env } from './env';
+import { withLock } from './kv';
+import { log } from './log';
 import { dailyJobs, minuteJobs } from './schedule';
 
-const guard = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { console.error(`[worker] ${what}`, e); } };
+const guard = async (what: string, f: () => Promise<unknown>) => { try { await f(); } catch (e) { log.error('background job failed', { job: what, err: e }); } };
 
 export async function tickFast() {
   const due = await prisma.alert.findMany({ where: { status: 'open', dueAt: { not: null } }, distinct: ['outletId'], select: { outletId: true } });
@@ -51,6 +53,7 @@ export function startWorker() {
   if (g.__hiqWorker) return;
   g.__hiqWorker = true;
   const loop = (f: () => Promise<unknown>, ms: number) => { const go = async () => { await guard('tick', f); setTimeout(go, ms).unref(); }; setTimeout(go, ms).unref(); };
-  loop(tickFast, 1000);
-  loop(tickSlow, 15_000);
+  // With several servers, only the one holding the lock works; if it dies another takes over within 15 seconds.
+  loop(() => withLock('worker-fast', tickFast), 1000);
+  loop(() => withLock('worker-slow', tickSlow), 15_000);
 }

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import sharp from 'sharp';
 import type { Ctx } from './ctx';
 import { sha256, randomToken } from './crypto';
 import { env } from './env';
@@ -15,6 +16,12 @@ export function sniff(b: Buffer): string | null {
   if (b.subarray(0, 5).toString() === '%PDF-') return 'application/pdf';
   return null;
 }
+/** Menu photos: about a third of the size of a JPEG, no wider than any phone needs, and without the place and time a phone hides inside. */
+export async function toWebp(dataUrl: string, max = 900): Promise<Buffer> {
+  try { return await sharp(decodeDataUrl(dataUrl), { limitInputPixels: 50_000_000 }).rotate().resize(max, max, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 78 }).toBuffer(); }
+  catch { throw bad('Use a PNG, JPG or WebP photo'); }
+}
+export const toJpeg = (b: Buffer) => sharp(b).jpeg({ quality: 85 }).toBuffer();
 export const decodeDataUrl = (u: string) => Buffer.from(u.slice(u.indexOf(',') + 1), 'base64');
 const filesRoot = () => path.join(/* turbopackIgnore: true */ env.dataDir, 'files');
 

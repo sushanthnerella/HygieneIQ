@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { Ctx, Role } from '../ctx';
 import { ApiError } from '../errors';
+import { kv } from '../kv';
 import type { Features } from '../settings';
 
 export interface Req<B = unknown, C = Ctx> {
@@ -61,16 +62,11 @@ export function errorResponse(e: unknown): Response {
     if (e.code === 'P2025') return json({ error: 'Not found', code: 'not_found' }, 404);
     if (e.code === 'P2002') return json({ error: 'That already exists', code: 'duplicate' }, 409);
   }
-  console.error('[api]', e);
   return json({ error: 'Something went wrong. Try again.', code: 'internal' }, 500);
 }
 
-const g = globalThis as unknown as { __hiqBuckets?: Map<string, { n: number; reset: number }> };
-const buckets = (g.__hiqBuckets ??= new Map());
-export function rateLimit(key: string, max: number, windowSec: number) {
-  const now = Date.now();
-  if (buckets.size > 20_000) for (const [k, v] of buckets) if (v.reset < now) buckets.delete(k);
-  const b = buckets.get(key);
-  if (!b || b.reset < now) { buckets.set(key, { n: 1, reset: now + windowSec * 1000 }); return; }
-  if (++b.n > max) throw new ApiError(429, 'Too many requests. Wait a minute and try again.', 'rate_limited');
+/** Shared by all servers when Redis is on. If the counter cannot be reached, people can still work: a dead Redis must not close the restaurant. */
+export async function rateLimit(key: string, max: number, windowSec: number) {
+  const n = await kv().incr(`rate:${key}`, windowSec).catch(() => 0);
+  if (n > max) throw new ApiError(429, 'Too many requests. Wait a minute and try again.', 'rate_limited');
 }

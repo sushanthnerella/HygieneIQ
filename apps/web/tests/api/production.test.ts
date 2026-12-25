@@ -18,8 +18,8 @@ describe('PLT-02 signing in without an SMS provider', () => {
     const c = client(); expect((await c.post('/auth/otp/request', { phone: s.phone })).body).toMatchObject({ texted: false }); // the page always asks first
     expect((await c.post('/auth/otp/verify', { phone: s.phone, code })).status).toBe(200);
   });
-  it('sign-up is closed, because the new owner could never receive a code', async () => {
-    live(); const ph = phone(); expect((await anon.post('/auth/signup', { restaurantName: 'X', ownerName: 'Y', phone: ph })).status).toBe(403);
+  it('sign-up asks for an email and password, because the new owner could never receive a code', async () => {
+    live(); const ph = phone(); expect((await anon.post('/auth/signup', { restaurantName: 'X', ownerName: 'Y', phone: ph })).status).toBe(400);
     expect(await prisma.user.count({ where: { phone: ph } })).toBe(0);
   });
 });

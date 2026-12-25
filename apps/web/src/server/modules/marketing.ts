@@ -4,6 +4,7 @@ import { minutesToClock } from '@/lib/time';
 import { runAi } from '../ai';
 import { captionTask, cleanTags } from '../ai/tasks';
 import { staff } from '../api/router';
+import { guarded } from '../breaker';
 import type { Ctx } from '../ctx';
 import { env } from '../env';
 import { bad, conflict, must } from '../errors';
@@ -56,7 +57,7 @@ const graph = (token: string, user: string): Publisher => ({
   async publish({ caption, imageUrl }) {
     if (!imageUrl.startsWith('https://')) throw new Error('Instagram needs a dish photo on a public https address');
     const call = async (path: string, body: object) => {
-      const r = await fetch(`${process.env.INSTAGRAM_API_BASE ?? 'https://graph.facebook.com/v21.0'}/${user}/${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
+      const r = await guarded('Instagram', () => fetch(`${process.env.INSTAGRAM_API_BASE ?? 'https://graph.facebook.com/v21.0'}/${user}/${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) }));
       const j = (await r.json()) as { id?: string; error?: { message: string } };
       if (!r.ok || !j.id) throw new Error(j.error?.message ?? `Instagram answered ${r.status}`);
       return j.id;
@@ -95,7 +96,7 @@ async function publishPost(c: Ctx, id: string) {
   const p = await c.db.instagramPost.findUniqueOrThrow({ where: { id } }), pub = publisher();
   const item = p.menuItemId ? await c.db.menuItem.findUnique({ where: { id: p.menuItemId } }) : null;
   try {
-    const externalId = await pub.publish({ caption: [p.caption, (p.hashtags as string[]).join(' ')].filter(Boolean).join('\n\n'), imageUrl: item?.photoFileId ? `${baseUrl()}/api/public/photo/${item.photoFileId}` : '' });
+    const externalId = await pub.publish({ caption: [p.caption, (p.hashtags as string[]).join(' ')].filter(Boolean).join('\n\n'), imageUrl: item?.photoFileId ? `${baseUrl()}/api/public/photo/${item.photoFileId}?as=jpg` : '' });
     await c.db.instagramPost.update({ where: { id }, data: { status: 'published', publishedAt: c.now(), provider: pub.name, externalId, error: '' } });
   } catch (e) { await c.db.instagramPost.update({ where: { id }, data: { status: 'failed', provider: pub.name, error: String(e instanceof Error ? e.message : e).slice(0, 300) } }); }
   c.emit({ type: 'marketing' });

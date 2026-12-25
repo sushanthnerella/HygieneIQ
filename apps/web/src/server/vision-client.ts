@@ -1,3 +1,4 @@
+import { guarded } from './breaker';
 import { env } from './env';
 import { ApiError } from './errors';
 
@@ -5,7 +6,7 @@ import { ApiError } from './errors';
 export async function vision<T>(path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${env.visionUrl}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-vision-secret': env.visionSecret }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+    res = await guarded('The camera service', () => fetch(`${env.visionUrl}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-vision-secret': env.visionSecret }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) }));
   } catch { throw new ApiError(503, 'The camera service is not running. Start it and try again.', 'vision_down'); }
   if (!res.ok) {
     const d = (await res.json().catch(() => ({}))) as { detail?: unknown };

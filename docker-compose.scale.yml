@@ -1,0 +1,30 @@
+# Added by scripts/install-cloud.sh --servers N. Several app servers share one Postgres and one Redis; the proxy spreads guests across them.
+services:
+  web:
+    deploy: { replicas: "${WEB_SERVERS:-2}" }
+    environment: &shared
+      DATABASE_URL: "postgresql://hygieneiq:${POSTGRES_PASSWORD:?}@postgres:5432/hygieneiq?connection_limit=15&pool_timeout=30"
+      REDIS_URL: redis://redis:6379
+    depends_on: { redis: { condition: service_healthy }, tables: { condition: service_completed_successfully } }
+  tables: # makes or updates the database tables once, before any app server starts
+    build: { context: ., dockerfile: infra/web.Dockerfile, target: web, args: { DB_PROVIDER: postgresql } }
+    environment: *shared
+    working_dir: /srv
+    command: ["bash", "scripts/postgres-schema.sh", "--tables-only"]
+    healthcheck: { disable: true }
+    restart: "no"
+    depends_on: { postgres: { condition: service_healthy } }
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: hygieneiq, POSTGRES_DB: hygieneiq, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}" }
+    command: ["postgres", "-c", "max_connections=200"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U hygieneiq"], interval: 5s, timeout: 3s, retries: 20 }
+  redis: # nothing here has to survive a restart: limits, locks, cached menus and live events
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 20 }
+volumes:
+  postgres:

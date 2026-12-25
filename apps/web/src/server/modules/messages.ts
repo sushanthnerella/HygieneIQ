@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import { open, staff } from '../api/router';
+import { pageArgs, paged } from '../api/page';
 import { prisma } from '../db';
 import { safeEqual } from '../crypto';
 import { ctxFor } from '../ctx';
@@ -25,7 +26,8 @@ setOtpSender(async (phone) => {
 });
 staff('GET /messages', CASH, {}, async ({ ctx, query }) => {
   const channel = query.get('channel');
-  return { messages: await ctx.db.message.findMany({ where: channel ? { channel } : {}, orderBy: { createdAt: 'desc' }, take: 200 }) };
+  const { rows, next } = paged(await ctx.db.message.findMany({ where: channel ? { channel } : {}, ...pageArgs(query) }));
+  return { messages: rows, next };
 });
 staff('POST /messages/:id/retry', MANAGE, {}, async ({ ctx, params }) => {
   await ctx.db.message.update({ where: { id: params.id, status: 'failed' }, data: { status: 'queued', attempts: 0 } });

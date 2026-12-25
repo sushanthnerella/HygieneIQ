@@ -24,7 +24,7 @@ export async function createStaff(c: Ctx, b: Partial<Body> & Pick<Body, 'name' |
   const { pin, bankDetails, ...d } = b;
   const user = await c.db.user.upsert({ where: { phone: d.phone }, update: {}, create: { name: d.name, phone: d.phone } });
   if (await c.db.membership.findFirst({ where: { userId: user.id } })) throw conflict('Someone with this phone number already works here');
-  await c.db.membership.create({ data: { userId: user.id, outletId: c.outletId, role: d.role, pinHash: pin ? hashSecret(pin) : null } });
+  await c.db.membership.create({ data: { userId: user.id, outletId: c.outletId, role: d.role, pinHash: pin ? await hashSecret(pin) : null } });
   const s = await c.db.staff.create({
     data: { ...d, isFoodHandler: d.isFoodHandler ?? d.role === 'kitchen', userId: user.id, outletId: c.outletId, bankEnc: bankDetails ? encrypt(bankDetails) : '' },
   });
@@ -46,7 +46,7 @@ staff('PATCH /staff/:id', MANAGE, { feature: 'staff', body: body.omit({ phone: t
   if (d.active === true) d.leftOn = '';
   else if (d.active === false && old.active) d.leftOn ||= c.workDay();
   const s = await c.db.staff.update({ where: { id: old.id }, data: { ...d, ...(bankDetails !== undefined ? { bankEnc: bankDetails ? encrypt(bankDetails) : '' } : {}) } });
-  await c.db.membership.updateMany({ where: { userId: old.userId! }, data: { role: d.role, active: d.active, ...(pin ? { pinHash: hashSecret(pin) } : {}) } });
+  await c.db.membership.updateMany({ where: { userId: old.userId! }, data: { role: d.role, active: d.active, ...(pin ? { pinHash: await hashSecret(pin) } : {}) } });
   if (d.role && d.role !== old.role) await c.audit('staff.role_change', 'Staff', s.id, { name: old.name, role: old.role }, { name: s.name, role: s.role });
   if (d.active !== undefined && d.active !== old.active) await c.audit(d.active ? 'staff.activate' : 'staff.deactivate', 'Staff', s.id, { active: old.active }, { active: s.active });
   if (d.salaryPaise !== undefined && d.salaryPaise !== old.salaryPaise) await c.audit('staff.salary_change', 'Staff', s.id, { salaryPaise: old.salaryPaise }, { salaryPaise: s.salaryPaise });

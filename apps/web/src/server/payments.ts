@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
 import type { Outlet, Payment } from '@prisma/client';
+import { guarded, Outage } from './breaker';
 import { fixed2 } from '@/lib/money';
 import { safeEqual } from './crypto';
 import { env } from './env';
@@ -20,12 +21,14 @@ class DirectUpi implements PaymentGateway {
 class RazorpayGateway implements PaymentGateway {
   name = 'razorpay';
   constructor(private id: string, private secret: string) {}
-  async createLink(p: Payment, o: Outlet, base: string) {
+  createLink(p: Payment, o: Outlet, base: string) { return guarded('The payment service', () => this.post(p, o, base)); }
+  private async post(p: Payment, o: Outlet, base: string) {
     const res = await fetch(`${process.env.RAZORPAY_API_BASE ?? 'https://api.razorpay.com'}/v1/payment_links`, {
       method: 'POST', signal: AbortSignal.timeout(15_000),
       headers: { authorization: `Basic ${Buffer.from(`${this.id}:${this.secret}`).toString('base64')}`, 'content-type': 'application/json' },
       body: JSON.stringify({ amount: p.amountPaise, currency: 'INR', reference_id: p.token, description: `Bill at ${o.name}`, callback_url: `${base}/pay/${p.token}`, callback_method: 'get' }),
     });
+    if (res.status >= 500) throw new Outage(`Payment gateway answered ${res.status}`);
     const b = (await res.json()) as { id?: string; short_url?: string; error?: { description?: string } };
     if (!res.ok || !b.short_url) throw new Error(b.error?.description ?? `Payment gateway answered ${res.status}`);
     return { payUrl: b.short_url, ref: b.id ?? '' };

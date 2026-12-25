@@ -1,5 +1,6 @@
 import net from 'node:net';
 import type { Message } from '@prisma/client';
+import { guarded, Outage } from '../breaker';
 import { env } from '../env';
 
 export type Channel = 'whatsapp' | 'sms' | 'voice_call' | 'push';
@@ -14,7 +15,8 @@ export class MockAdapter implements MessageAdapter {
 export class WhatsAppCloudAdapter implements MessageAdapter {
   name = 'whatsapp_cloud';
   constructor(private o: { token: string; phoneId: string; base?: string }) {}
-  async send(m: Message, waTemplateId: string) {
+  send(m: Message, waTemplateId: string) { return guarded('WhatsApp', () => this.post(m, waTemplateId)); }
+  private async post(m: Message, waTemplateId: string) {
     const to = m.recipient.replace('+', '');
     const vars = Object.values((m.payload as { vars?: Record<string, unknown> }).vars ?? {});
     const content = waTemplateId
@@ -24,6 +26,7 @@ export class WhatsAppCloudAdapter implements MessageAdapter {
       method: 'POST', headers: { authorization: `Bearer ${this.o.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', to, ...content }), signal: AbortSignal.timeout(15_000),
     });
+    if (res.status >= 500) throw new Outage(`WhatsApp answered ${res.status}`);
     const body = (await res.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message: string } };
     if (!res.ok) throw new Error(body.error?.message ?? `WhatsApp answered ${res.status}`);
     return { ref: body.messages?.[0]?.id ?? '' };

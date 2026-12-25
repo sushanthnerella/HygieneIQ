@@ -19,4 +19,5 @@ import './staff';
 import './system';
 import './marketing';
 import './portability';
+import './onboarding';
 import './demo';

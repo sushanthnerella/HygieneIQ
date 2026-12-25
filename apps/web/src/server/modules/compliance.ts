@@ -32,8 +32,8 @@ const CHECKLISTS: { name: string; cadence: string; weekday?: number; dueMin: num
   ] },
 ];
 onProvision(async (c) => {
-  for (const [code, d] of Object.entries(DOC_TYPES)) if (code !== 'other') await c.db.obligation.create({ data: { outletId: c.outletId, code, name: d.label, docType: code, frequencyDays: d.every, templateVer: TEMPLATE_VERSION } });
-  for (const x of CHECKLISTS) await c.db.checklistTemplate.create({ data: { outletId: c.outletId, ...x } });
+  await c.db.obligation.createMany({ data: Object.entries(DOC_TYPES).filter(([code]) => code !== 'other').map(([code, d]) => ({ outletId: c.outletId, code, name: d.label, docType: code, frequencyDays: d.every, templateVer: TEMPLATE_VERSION })) });
+  await c.db.checklistTemplate.createMany({ data: CHECKLISTS.map((x) => ({ outletId: c.outletId, ...x })) });
 });
 
 // ---------- Documents ----------

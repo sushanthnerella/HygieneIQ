@@ -1,14 +1,15 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Card, Empty, Input, Load, Modal, PageHead, Select, Tabs, btn, cx, formData, useAction, type Tone } from '@/components/ui';
-import { api, fileUrl, useApi } from '@/lib/client';
+import { Badge, Button, Card, Empty, Input, Load, Modal, More, PageHead, Select, Tabs, btn, cx, useAction, type Tone } from '@/components/ui';
+import { AddCamera, CameraLinkCard, type LinkState } from '@/components/add-camera';
+import { api, fileUrl, useApi, usePages } from '@/lib/client';
 import { useT } from '@/lib/i18n';
 import { useMe } from '@/lib/me';
 import { formatDateTime } from '@/lib/time';
 
 type Pt = [number, number];
 interface Zone { kind: string; label: string; tableId: string | null; polygon: Pt[] }
-interface Cam { id: string; name: string; role: string; sourceType: string; sourceLabel: string; width: number; height: number; health: string; detections: string[]; snapshotFileId: string | null; zones: Zone[]; suitability: { score: number; people?: number; tables: Record<string, { pixels: number; ok: boolean }>; uses: { key: string; label: string; rating: string; why: string; allowed: boolean }[] } | null }
+interface Cam { id: string; name: string; role: string; sourceType: string; viaLink: boolean; sourceLabel: string; width: number; height: number; health: string; detections: string[]; snapshotFileId: string | null; zones: Zone[]; suitability: { score: number; people?: number; tables: Record<string, { pixels: number; ok: boolean }>; uses: { key: string; label: string; rating: string; why: string; allowed: boolean }[] } | null }
 const HEALTH: Record<string, [string, Tone]> = { ok: ['Working', 'green'], unknown: ['Waiting for first picture', 'grey'], offline: ['Offline', 'red'], frozen: ['Picture frozen', 'red'], too_dark: ['Too dark', 'amber'], blurred: ['Blurred', 'amber'], blocked_or_moved: ['Blocked or moved', 'red'] };
 const RATE: Record<string, [string, Tone]> = { good: ['Good', 'green'], moderate: ['Moderate', 'blue'], best_effort: ['Best effort', 'amber'], poor: ['Poor', 'red'], not_supported: ['Not supported', 'grey'] };
 const ROLE: Record<string, string> = { dining: 'Dining area', kitchen: 'Kitchen line', wash: 'Wash area, store or back door' };
@@ -50,17 +51,22 @@ function LiveView({ cam }: { cam: Cam }) {
 }
 function Cameras() {
   const t = useT();
-  const q = useApi<{ max: number; cameras: Cam[]; incidents: { id: string; cameraId: string; kind: string; startedAt: string; endedAt: string | null }[] }>('/cameras', 'camera');
+  const q = useApi<{ max: number; hosted: boolean; link: LinkState | null; cameras: Cam[]; incidents: { id: string; cameraId: string; kind: string; startedAt: string; endedAt: string | null }[] }>('/cameras', 'camera');
   const tables = useApi<{ tables: { id: string; number: number }[] }>('/tables');
   const acc = useApi<Record<'occupancy' | 'cleaning', { decisions: number; overrides: number; accuracy: number | null }>>('/cameras/accuracy', 'table');
-  const tz = useMe().outlet!.timezone;
+  const me = useMe(), tz = me.outlet!.timezone;
   const { busy, run } = useAction();
   const [add, setAdd] = useState(false);
-  const [type, setType] = useState('rtsp');
+  // The demo and a PC in the restaurant reach cameras themselves. A hosted server needs the camera link.
+  const viaLink = !!q.data?.hosted && !me.outlet!.isDemo;
+  // The page has no event for the link going away, so look now and then.
+  const reload = q.reload, waiting = viaLink && !q.data?.link?.online;
+  useEffect(() => { if (!viaLink) return; const i = setInterval(reload, waiting ? 4000 : 10_000); return () => clearInterval(i); }, [viaLink, waiting, reload]);
   const [zones, setZones] = useState<Cam | null>(null);
   return <Load q={q}>{(d) => <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><p className="max-w-[70ch] text-muted">{t('Up to {n} low-resolution cameras. No face recognition, and staff are never scored from video.', { n: d.max })}</p><a className={btn('plain')} target="_blank" href={fileUrl('/cameras/notice.pdf')}>{t('CCTV notice (PDF)')}</a>{d.cameras.length < d.max ? <Button onClick={() => setAdd(true)}>{t('Add camera')}</Button> : <Badge>{t('{n} of {n} cameras in use', { n: d.max })}</Badge>}</div>
-    {!d.cameras.length && <Empty>{t('Connect the low-resolution stream of a camera you already have.')}</Empty>}
+    <div className="flex flex-wrap items-center justify-between gap-3"><p className="max-w-[70ch] text-muted">{t('Up to {n} low-resolution cameras. No face recognition, and staff are never scored from video.', { n: d.max })}</p><a className={btn('plain')} target="_blank" href={fileUrl('/cameras/notice.pdf')}>{t('CCTV notice (PDF)')}</a>{d.cameras.length < d.max ? <Button disabled={viaLink && !d.link?.online} onClick={() => setAdd(true)}>{t('Add camera')}</Button> : <Badge>{t('{n} of {n} cameras in use', { n: d.max })}</Badge>}</div>
+    {viaLink && <CameraLinkCard link={d.link} inUse={d.cameras.some((c) => c.viaLink)} reload={q.reload} />}
+    {!d.cameras.length && (!viaLink || d.link?.online) && <Empty action={viaLink && <Button onClick={() => setAdd(true)}>{t('Add camera')}</Button>}>{t('Connect the low-resolution stream of a camera you already have.')}</Empty>}
     <div className="grid items-start gap-5 lg:grid-cols-2">{d.cameras.map((c) => <Card key={c.id} title={c.name} action={<Badge tone={HEALTH[c.health][1]}>{t(HEALTH[c.health][0])}</Badge>}>
       <LiveView cam={c} /><p className="mt-2 text-sm text-muted">{t(ROLE[c.role])}, {c.width > 0 && `${c.width}×${c.height}, `}{c.sourceType === 'demo' ? t('rendered demo scene') : c.sourceLabel}</p>
       {c.role === 'dining' && !!c.suitability?.people && <p role="alert" className="mt-3 rounded-lg bg-turmeric-soft p-3 text-sm text-turmeric-ink">{t('People were in the reference picture. Take a new one when the tables are empty and clean, or the camera will misjudge them.')}</p>}
@@ -70,11 +76,7 @@ function Cameras() {
     <div className="grid items-start gap-5 lg:grid-cols-2">
       {acc.data && <Card title={t('How often staff correct the camera')}><dl className="space-y-2">{([['Occupied or vacant', acc.data.occupancy], ['Clean or needs cleaning', acc.data.cleaning]] as const).map(([l, a]) => <div key={l} className="flex justify-between gap-4"><dt>{t(l)}</dt><dd className="num text-right">{a.accuracy === null ? t('no data yet') : t('{p}% right, {o} corrections in {n} calls', { p: Math.round(a.accuracy * 100), o: a.overrides, n: a.decisions })}</dd></div>)}</dl><p className="mt-3 text-sm text-muted">{t('Last 30 days. Counts only mistakes that staff corrected, so the true rate may be lower.')}</p></Card>}
       {d.incidents.length > 0 && <Card title={t('Camera problems')}><ul className="divide-y divide-line">{d.incidents.map((i) => <li key={i.id} className="flex justify-between gap-3 py-2"><span>{d.cameras.find((c) => c.id === i.cameraId)?.name}: {t(HEALTH[i.kind]?.[0] ?? i.kind)}</span><span className="text-sm text-muted">{formatDateTime(new Date(i.startedAt), tz)} {i.endedAt ? t('(fixed)') : ''}</span></li>)}</ul></Card>}</div>
-    {add && <Modal title={t('Add camera')} onClose={() => setAdd(false)}><form className="space-y-4" onSubmit={async (e) => { if (await run(() => api('/cameras', 'POST', formData(e)), t('Camera added'))) { setAdd(false); q.reload(); } }}>
-      <Input label={t('Name')} name="name" required autoFocus /><Select label={t('What does it see?')} name="role">{Object.entries(ROLE).map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</Select>
-      <Select label={t('Connection')} name="sourceType" value={type} onChange={(e) => setType(e.target.value)}><option value="rtsp">{t('RTSP stream (most CCTV)')}</option><option value="http">{t('HTTP picture or MJPEG')}</option><option value="file">{t('Bundled sample video')}</option></Select>
-      {type === 'file' ? <Select label={t('Video')} name="source"><option>dining-640x360.mp4</option><option>kitchen-640x480.mp4</option><option>store-night-352x288.mp4</option></Select> : <Input label={t('Link')} name="source" required autoComplete="off" placeholder={type === 'rtsp' ? 'rtsp://user:password@192.168.1.20/sub' : 'http://192.168.1.20/snapshot.jpg'} hint={t('Use the substream, not the HD stream. Stored encrypted.')} />}
-      <Button type="submit" busy={busy}>{t('Connect and check')}</Button></form></Modal>}
+    {add && <AddCamera viaLink={viaLink} sample={me.outlet!.isDemo || me.mode === 'onprem'} close={() => setAdd(false)} added={() => { setAdd(false); q.reload(); }} />}
     {zones && tables.data && <ZoneEditor cam={zones} tables={tables.data.tables} close={() => { setZones(null); q.reload(); }} />}
   </div>}</Load>;
 }
@@ -82,13 +84,13 @@ interface Ev { id: string; type: string; label: string; zone: string; cameraName
 function Events() {
   const t = useT();
   const tz = useMe().outlet!.timezone;
-  const q = useApi<{ events: Ev[] }>('/vision-events', 'camera');
+  const q = usePages<Ev>('/vision-events', 'events', 'camera');
   const { busy, run } = useAction();
   const [note, setNote] = useState<Record<string, string>>({});
   const TONE: Record<string, Tone> = { confirmed: 'red', dismissed: 'grey', inconclusive: 'amber' };
-  return <Load q={q}>{(d) => d.events.length ? <ul className="grid gap-4 md:grid-cols-2">{d.events.map((e) => <li key={e.id} className="rounded-xl border border-line bg-white p-4">{e.evidenceFileId ? <img src={fileUrl(`/files/${e.evidenceFileId}`)} alt={t('Evidence, faces blurred')} className="mb-3 aspect-video w-full rounded-lg bg-ink object-contain" /> : <p className="mb-3 rounded-lg bg-page p-4 text-center text-sm text-muted">{t('No picture, or it was deleted after the keeping period.')}</p>}
+  return <><Load q={q}>{(d) => d.rows.length ? <ul className="grid gap-4 md:grid-cols-2">{d.rows.map((e) => <li key={e.id} className="rounded-xl border border-line bg-white p-4">{e.evidenceFileId ? <img src={fileUrl(`/files/${e.evidenceFileId}`)} alt={t('Evidence, faces blurred')} className="mb-3 aspect-video w-full rounded-lg bg-ink object-contain" /> : <p className="mb-3 rounded-lg bg-page p-4 text-center text-sm text-muted">{t('No picture, or it was deleted after the keeping period.')}</p>}
     <p className="flex flex-wrap items-center gap-2"><strong className="text-lg">{t(e.label)}</strong>{e.status === 'needs_review' ? <Badge tone="amber">{t('AI-detected, needs review')}</Badge> : <Badge tone={TONE[e.status]}>{t(e.status)}</Badge>}{e.experimental && <Badge>{t('Experimental')}</Badge>}</p><p className="text-sm text-muted">{[e.cameraName, e.zone, formatDateTime(new Date(e.createdAt), tz)].filter(Boolean).join(', ')}</p>
-    {e.status === 'needs_review' ? <div className="mt-3 space-y-2"><Input label={t('Note (optional)')} value={note[e.id] ?? ''} onChange={(x) => setNote({ ...note, [e.id]: x.target.value })} /><div className="flex flex-wrap gap-2">{([['confirmed', 'Confirm and create task', 'primary'], ['dismissed', 'Dismiss', 'plain'], ['inconclusive', 'Cannot tell', 'plain']] as const).map(([s, l, tone]) => <Button key={s} size="sm" tone={tone} busy={busy} onClick={async () => { await run(() => api(`/vision-events/${e.id}/review`, 'POST', { status: s, note: note[e.id] ?? '' }), s === 'confirmed' ? t('Task created') : t('Saved')); q.reload(); }}>{t(l)}</Button>)}</div></div> : <p className="mt-2 text-sm">{t('Reviewed by {name}', { name: e.reviewedBy })}{e.reviewNote && `: ${e.reviewNote}`}</p>}</li>)}</ul> : <Empty>{t('Nothing to review. Possible hygiene problems from the kitchen and store cameras appear here.')}</Empty>}</Load>;
+    {e.status === 'needs_review' ? <div className="mt-3 space-y-2"><Input label={t('Note (optional)')} value={note[e.id] ?? ''} onChange={(x) => setNote({ ...note, [e.id]: x.target.value })} /><div className="flex flex-wrap gap-2">{([['confirmed', 'Confirm and create task', 'primary'], ['dismissed', 'Dismiss', 'plain'], ['inconclusive', 'Cannot tell', 'plain']] as const).map(([s, l, tone]) => <Button key={s} size="sm" tone={tone} busy={busy} onClick={async () => { await run(() => api(`/vision-events/${e.id}/review`, 'POST', { status: s, note: note[e.id] ?? '' }), s === 'confirmed' ? t('Task created') : t('Saved')); q.reload(); }}>{t(l)}</Button>)}</div></div> : <p className="mt-2 text-sm">{t('Reviewed by {name}', { name: e.reviewedBy })}{e.reviewNote && `: ${e.reviewNote}`}</p>}</li>)}</ul> : <Empty>{t('Nothing to review. Possible hygiene problems from the kitchen and store cameras appear here.')}</Empty>}</Load><More q={q} /></>;
 }
 export default function CamerasPage() {
   const t = useT();

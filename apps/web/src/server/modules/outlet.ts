@@ -49,7 +49,7 @@ staff('POST /outlet/setup', MANAGE, {
   let sort = await c.db.area.count();
   for (const a of areas) {
     const area = await c.db.area.create({ data: { outletId: c.outletId, name: a.name, sort: sort++ } });
-    for (let i = 0; i < a.tables; i++) await c.db.diningTable.create({ data: { outletId: c.outletId, areaId: area.id, number: ++n, seats: a.seats } });
+    if (a.tables) await c.db.diningTable.createMany({ data: Array.from({ length: a.tables }, () => ({ outletId: c.outletId, areaId: area.id, number: ++n, seats: a.seats })) });
   }
   await c.audit('outlet.setup', 'Outlet', c.outletId, undefined, { name: d.name, tables: n });
   c.emit({ type: 'table' });

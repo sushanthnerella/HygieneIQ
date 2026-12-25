@@ -1,7 +1,7 @@
 import type { Outlet, PrismaClient } from '@prisma/client';
 import { addDays, dayKey, localMinutes, zonedTime } from '@/lib/time';
 import { publish, type BusEvent } from './bus';
-import { prisma, scopedDb, type Db } from './db';
+import { isPostgres, prisma, scopedDb, type Db } from './db';
 import { must } from './errors';
 import { parseFeatures, parseSettings, type Features, type Settings } from './settings';
 
@@ -37,6 +37,9 @@ export class Ctx {
     if (!this.root) return fn(this);
     const pending: BusEvent[] = [], after: (() => void)[] = [];
     const out = await this.root.$transaction(async (db) => {
+      // SQLite runs one transaction at a time, and the code relies on it: invoice numbers, stock and split bills. On Postgres, give each
+      // restaurant the same guarantee with a lock that ends with the transaction. Other restaurants are not held up.
+      if (isPostgres()) await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${this.outletId}, 0))`;
       const c = new Ctx(this.outlet, db, this.actor, null);
       c.pending = pending;
       c.after = after;

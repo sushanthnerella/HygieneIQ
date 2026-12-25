@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test';
 const dir = process.env.E2E_DIR || '/tmp/hiq-e2e';
 const port = Number(process.env.E2E_PORT || 3100);
 const env = {
-  DATABASE_URL: `file:${path.join(dir, 'app.db')}`, DATA_DIR: dir, APP_SECRET: 'e2e-secret-e2e-secret-e2e-secret-e2e', DEMO_MODE: '1', AI_PROVIDER: 'fallback', DEPLOYMENT_MODE: 'cloud',
+  DATABASE_URL: `file:${path.join(dir, 'app.db')}`, DATA_DIR: dir, APP_SECRET: 'e2e-secret-e2e-secret-e2e-secret-e2e', DEMO_MODE: process.env.E2E_REAL ? '0' : '1', AI_PROVIDER: 'fallback', DEPLOYMENT_MODE: 'cloud',
   PUBLIC_URL: `http://localhost:${port}`, VISION_SHARED_SECRET: 'e2e-vision', VISION_URL: `http://127.0.0.1:${port + 5000}`,
 };
 export default defineConfig({
@@ -15,7 +15,7 @@ export default defineConfig({
   reporter: [['list']],
   use: { baseURL: `http://localhost:${port}`, locale: 'en-IN', timezoneId: 'Asia/Kolkata', trace: 'off' },
   webServer: [{
-    command: `rm -rf ${dir} && mkdir -p ${dir} && npx prisma migrate deploy && npx tsx src/server/seed/cli.ts && npx next start -p ${port}`,
+    command: `rm -rf ${dir} && mkdir -p ${dir} && npx prisma migrate deploy && ${process.env.E2E_REAL ? 'true' : 'npx tsx src/server/seed/cli.ts'} && npx next start -p ${port}`,
     url: `http://localhost:${port}/api/health`, timeout: 120_000, env, reuseExistingServer: false, stdout: 'ignore', stderr: 'pipe',
   }, ...(process.env.E2E_VISION ? [{
     // The real vision service, reading its rendered demo cameras.

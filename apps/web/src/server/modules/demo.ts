@@ -62,5 +62,5 @@ staff('POST /demo/scene', MANAGE, { body: z.object({ camera: z.enum(['dining', '
   only(ctx);
   await vision('/demo/scene', { scope: ctx.outletId, ...body }, 5000);
   // The rat scene counts as night whatever the clock says, so it can be shown at any hour.
-  if (body.camera === 'store') nightOverride.set(ctx.outletId, body.state === 'rat');
+  if (body.camera === 'store') await nightOverride.set(ctx.outletId, body.state === 'rat');
 });

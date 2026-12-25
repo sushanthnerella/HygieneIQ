@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { cx } from '@/components/ui';
+import { cx, useAction } from '@/components/ui';
 import { api } from '@/lib/client';
 import { LANGS, useI18n, type Lang } from '@/lib/i18n';
 import { MeProvider, useMe } from '@/lib/me';
@@ -13,6 +13,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { t, lang, setLang } = useI18n();
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const { run } = useAction();
   const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => i.roles.includes(me.role!) && (!i.feature || me.outlet!.features[i.feature])) })).filter((g) => g.items.length);
   return (
     <div className="lg:grid lg:min-h-dvh lg:grid-cols-[15rem_1fr]">
@@ -39,6 +40,8 @@ function Shell({ children }: { children: React.ReactNode }) {
             </select>
           )}
           <select aria-label={t('Language')} className="min-h-10 w-full rounded-lg bg-bottle-2 px-2" value={lang} onChange={(e) => setLang(e.target.value as Lang)}>{LANGS.map((l) => <option key={l.key} value={l.key}>{l.label}</option>)}</select>
+          {me.role === 'owner' && me.mode === 'cloud' && !me.outlet?.isDemo && <button type="button" className="min-h-10 font-medium text-white/80 hover:text-white" onClick={async () => { const name = prompt(t('Name of the new restaurant'))?.trim(); if (name && await run(() => api('/me/outlets', 'POST', { name }))) location.href = '/app/setup'; }}>{t('Add another restaurant')}</button>}
+          <Link href="/guide" className="flex min-h-10 items-center font-medium text-white/80 hover:text-white">{t('Help and guide')}</Link>
           {me.demo && <Link href="/demo" className="flex min-h-10 items-center font-medium text-turmeric">{t('Demo control panel')}</Link>}
           <button type="button" className="min-h-10 font-medium text-white/80 hover:text-white" onClick={async () => { await api('/auth/logout', 'POST'); location.href = '/login'; }}>{t('Sign out')}</button>
         </div>

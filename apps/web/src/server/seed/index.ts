@@ -50,8 +50,8 @@ export async function seedDemo(): Promise<string> {
   const old = await prisma.outlet.findFirst({ where: { isDemo: true, name: DEMO_NAME } });
   if (old) return old.id;
   const { outlet } = await provisionOutlet({ restaurantName: DEMO_NAME, ownerName: 'Asha Rao', ownerPhone: DEMO_PHONES.owner, isDemo: true });
-  await prisma.user.update({ where: { phone: DEMO_PHONES.owner }, data: { email: 'owner@demobistro.test', passwordHash: hashSecret('demo-bistro-123') } });
-  await prisma.membership.updateMany({ where: { outletId: outlet.id, role: 'owner' }, data: { pinHash: hashSecret('9999') } });
+  await prisma.user.update({ where: { phone: DEMO_PHONES.owner }, data: { email: 'owner@demobistro.test', passwordHash: await hashSecret('demo-bistro-123') } });
+  await prisma.membership.updateMany({ where: { outletId: outlet.id, role: 'owner' }, data: { pinHash: await hashSecret('9999') } });
   await prisma.outlet.update({
     where: { id: outlet.id },
     data: {

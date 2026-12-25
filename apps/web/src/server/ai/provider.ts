@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { guarded } from '../breaker';
 import { env } from '../env';
 
 /** text: labels and choices. writing: prose people will read. vision: photos. */
@@ -79,7 +80,7 @@ export async function runTask<I, O>(task: AiTask<I, O>, input: I, opts: AiOption
     const p = new OllamaProvider(opts);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        return { data: await p.run(task, input), provider: 'ollama', model: p.modelFor(task.kind), latencyMs: took(), fallbackUsed: false };
+        return { data: await guarded('The AI model', () => p.run(task, input)), provider: 'ollama', model: p.modelFor(task.kind), latencyMs: took(), fallbackUsed: false };
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);
         // Only bad output is worth a second try; a dead or slow server is not.

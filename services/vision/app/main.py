@@ -10,10 +10,9 @@ import cv2
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from . import faces
-from .runner import Manager, data_url
-from .sources import DEMO, Source, SourceError
-from .suitability import report
+from .check import boxed, check_camera
+from .runner import Manager
+from .sources import DEMO, SourceError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -55,31 +54,21 @@ class Probe(BaseModel):
 @app.post("/probe", dependencies=[Depends(secret)])
 def probe(b: Probe) -> dict:
     """Grabs one picture and says what this camera is good for."""
-    src = None
+    assert manager
     try:
         # This picture becomes the camera's idea of a clean table, so the demo always gives its tidy, empty room.
-        src = Source(b.type, b.source, "" if b.type == "demo" else b.scope)
-        frame = src.wait_first()
+        return check_camera(manager.detector, b.type, b.source, b.role, b.polygons, "" if b.type == "demo" else b.scope)
     except SourceError as e:
         raise HTTPException(422, str(e)) from e
-    finally:
-        if src:
-            src.close()
-    assert manager
-    people = manager.detector.detect(frame)
-    safe, _ = faces.blur(frame, people)
-    return {"snapshot": data_url(safe, 90), "report": {**report(frame, b.role, b.polygons), "people": len(people)}}
 
 
 @app.get("/frame/{camera_id}", dependencies=[Depends(secret)])
 def frame(camera_id: str) -> Response:
     assert manager
     w = manager.running.get(camera_id)
-    if not w or w[1].latest is None:
+    safe = boxed(w[1]) if w else None
+    if safe is None:
         raise HTTPException(404, "No picture yet")
-    safe, _ = faces.blur(w[1].latest, w[1].boxes)
-    for b in w[1].boxes:
-        cv2.rectangle(safe, (int(b.x), int(b.y)), (int(b.x + b.w), int(b.y + b.h)), (80, 180, 90), 1)
     return Response(cv2.imencode(".jpg", safe, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes(), media_type="image/jpeg")
 
 

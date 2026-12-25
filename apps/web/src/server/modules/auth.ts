@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { randomInt } from 'node:crypto';
 import type { User } from '@prisma/client';
 import { ctxFor } from '../ctx';
-import { hashSecret, randomDigits, randomToken, sha256, verifySecret } from '../crypto';
+import { hashSecret, needsRehash, randomDigits, randomToken, sha256, verifySecret } from '../crypto';
 import { prisma } from '../db';
 import { env } from '../env';
 import { bad, forbidden } from '../errors';
@@ -10,6 +11,8 @@ import { profileOf, userFromRequest, type UserCtx } from '../api/access';
 import { canTextCodes } from '../messaging/adapters';
 import { zName, zPhone } from '../validate';
 
+export const zPassword = z.string().min(10, 'Use at least 10 characters').max(200);
+export const zEmail = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email'));
 const SESSION_DAYS = 30;
 const MAX_TRIES = 5;
 
@@ -34,7 +37,7 @@ export async function startSession(user: User, req: Request, setCookie: (v: stri
 }
 
 open('POST /auth/otp/request', 'public', { body: z.object({ phone: zPhone }), rate: { max: 60, windowSec: 60 } }, async ({ body }) => {
-  rateLimit(`otp ${body.phone}`, 10, 600);
+  await rateLimit(`otp ${body.phone}`, 10, 600);
   // Without SMS, a new code would only cancel the one their manager is showing them.
   if (!canTextCodes()) return { ok: true, texted: false };
   const user = await prisma.user.findUnique({ where: { phone: body.phone } });
@@ -59,13 +62,47 @@ open('POST /auth/otp/verify', 'public', { body: z.object({ phone: zPhone, code: 
 });
 
 open('POST /auth/login', 'public', { body: z.object({ email: z.string().trim().toLowerCase(), password: z.string().max(200) }), rate: { max: 30, windowSec: 60 } }, async ({ body, req, setCookie }) => {
-  rateLimit(`pw ${body.email}`, 10, 600);
+  await rateLimit(`pw ${body.email}`, 10, 600);
   const user = await prisma.user.findUnique({ where: { email: body.email } });
-  if (!verifySecret(body.password, user?.passwordHash) || !user) throw bad('Email or password is wrong', 'bad_login');
+  if (!(await verifySecret(body.password, user?.passwordHash)) || !user) throw bad('Email or password is wrong', 'bad_login');
+  if (needsRehash(user.passwordHash!)) await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashSecret(body.password) } });
   await startSession(user, req, setCookie);
   const m = await prisma.membership.findFirst({ where: { userId: user.id, active: true } });
   if (m) await (await ctxFor(m.outletId, { userId: user.id, name: user.name, role: m.role as never, staffId: null })).audit('auth.login', 'User', user.id, undefined, { method: 'password' });
   return { ok: true, role: m?.role ?? (user.isPlatformAdmin ? 'platform' : null) };
+});
+
+/**
+ * No email or SMS service is needed to get back in: the owner writes this down at sign-up. 20 characters from a set of 31
+ * is about 99 bits, so it cannot be guessed. Letters and digits that look alike are left out.
+ */
+export function newRecoveryCode(): string {
+  const set = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  return Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => set[randomInt(set.length)]).join('')).join('-');
+}
+const plainCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const hashRecovery = (code: string) => hashSecret(plainCode(code));
+
+const zRecover = z.object({ email: zEmail, code: z.string().max(60), password: zPassword });
+open('POST /auth/recover', 'public', { body: zRecover, rate: { max: 20, windowSec: 600 } }, async ({ body, req, setCookie }) => {
+  await rateLimit(`recover ${body.email}`, 5, 600);
+  const user = await prisma.user.findUnique({ where: { email: body.email } });
+  if (!user || !(await verifySecret(plainCode(body.code), user.recoveryHash))) throw bad('That email and recovery code do not match', 'bad_recovery');
+  const recoveryCode = newRecoveryCode();
+  // A used code is spent, and anyone else who was signed in is signed out.
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: user.id }, data: { passwordHash: await hashSecret(body.password), recoveryHash: await hashRecovery(recoveryCode) } }),
+    prisma.authSession.deleteMany({ where: { userId: user.id } }),
+  ]);
+  await startSession(user, req, setCookie);
+  for (const m of await prisma.membership.findMany({ where: { userId: user.id, active: true } })) await (await ctxFor(m.outletId, { userId: user.id, name: user.name, role: m.role as never, staffId: null })).audit('auth.password_recovered', 'User', user.id);
+  return { ok: true, recoveryCode };
+});
+open<undefined, UserCtx>('POST /me/recovery-code', 'user', {}, async ({ ctx }) => {
+  if (!ctx.user.email || !ctx.user.passwordHash) throw bad('Save an email and password first', 'no_password');
+  const recoveryCode = newRecoveryCode();
+  await prisma.user.update({ where: { id: ctx.user.id }, data: { recoveryHash: await hashRecovery(recoveryCode) } });
+  return { recoveryCode };
 });
 
 open('POST /auth/logout', 'public', {}, async ({ req, setCookie }) => {
@@ -80,7 +117,7 @@ open<undefined, UserCtx>('GET /me', 'user', {}, async ({ ctx: { user, session } 
   const cur = ms.find((m) => m.outletId === session.outletId);
   const staff = cur ? await prisma.staff.findUnique({ where: { outletId_userId: { outletId: cur.outletId, userId: user.id } } }) : null;
   return {
-    user: { id: user.id, name: user.name, phone: user.phone, email: user.email, locale: user.locale, isPlatformAdmin: user.isPlatformAdmin, hasPassword: !!user.passwordHash },
+    user: { id: user.id, name: user.name, phone: user.phone, email: user.email, locale: user.locale, isPlatformAdmin: user.isPlatformAdmin, hasPassword: !!user.passwordHash, hasRecovery: !!user.recoveryHash },
     role: cur?.role ?? null, staffId: staff?.id ?? null, hasPin: !!cur?.pinHash,
     outlet: cur ? { id: cur.outlet.id, name: cur.outlet.name, isDemo: cur.outlet.isDemo, setupComplete: cur.outlet.setupComplete, features: cur.outlet.features, timezone: cur.outlet.timezone, clockOffsetMs: cur.outlet.clockOffsetMs } : null,
     outlets: ms.map((m) => ({ id: m.outletId, name: m.outlet.name, role: m.role })), mode: env.mode, demo: env.demo,
@@ -93,8 +130,8 @@ open<z.ZodType<{ outletId: string }>, UserCtx>('POST /me/outlet', 'user', { body
   await prisma.authSession.update({ where: { id: ctx.session.id }, data: { outletId: body.outletId } });
 });
 
-const mePatch = z.object({ name: zName().optional(), locale: z.enum(['en', 'hi', 'te']).optional(), email: z.email().toLowerCase().optional(), password: z.string().min(10, 'Use at least 10 characters').max(200).optional() });
+const mePatch = z.object({ name: zName().optional(), locale: z.enum(['en', 'hi', 'te']).optional(), email: zEmail.optional(), password: zPassword.optional() });
 open<typeof mePatch, UserCtx>('PATCH /me', 'user', { body: mePatch }, async ({ ctx, body }) => {
   const { password, ...rest } = body;
-  await prisma.user.update({ where: { id: ctx.user.id }, data: { ...rest, ...(password ? { passwordHash: hashSecret(password) } : {}) } });
+  await prisma.user.update({ where: { id: ctx.user.id }, data: { ...rest, ...(password ? { passwordHash: await hashSecret(password) } : {}) } });
 });

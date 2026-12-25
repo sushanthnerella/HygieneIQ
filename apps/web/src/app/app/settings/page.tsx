@@ -1,5 +1,7 @@
 'use client';
+import { useState } from 'react';
 import { Button, Card, Check, Input, Load, PageHead, formData, useAction } from '@/components/ui';
+import { RecoveryCode } from '@/components/recovery';
 import { api, useApi } from '@/lib/client';
 import { useT } from '@/lib/i18n';
 import { useMe, useReloadMe } from '@/lib/me';
@@ -19,6 +21,7 @@ export default function SettingsPage() {
   const reloadMe = useReloadMe();
   const q = useApi<S>('/outlet/settings');
   const { busy, run } = useAction();
+  const [code, setCode] = useState('');
   const save = (body: unknown) => run(async () => { await api('/outlet/settings', 'PATCH', body); q.reload(); reloadMe(); }, t('Settings saved'));
   return (
     <><PageHead title={t('Settings')} />
@@ -51,9 +54,9 @@ export default function SettingsPage() {
             {([['pf', 'PF %', s.payroll.pf.enabled, s.payroll.pf.bp / 100], ['esi', 'ESI %', s.payroll.esi.enabled, s.payroll.esi.bp / 100], ['pt', t('Professional tax (₹ a month)'), s.payroll.pt.enabled, s.payroll.pt.paise / 100]] as const).map(([k, l, on, v]) => <div key={k} className="grid grid-cols-[1fr_auto] items-end gap-3">{num(k, l, v)}<Check name={`${k}On`} defaultChecked={on} label={t('Deduct')} /></div>)}
             <p className="rounded-lg bg-turmeric-soft p-3 text-sm text-turmeric-ink">{t('These are off by default. Turn them on only after your CA confirms the rates.')}</p><Button type="submit" busy={busy}>{t('Save')}</Button>
           </form></Card>
-          <Card title={t('Your login')}><form className="space-y-4" onSubmit={(e) => { const f = formData(e); void run(() => api('/me', 'PATCH', { email: f.email, ...(f.password ? { password: f.password } : {}) }), t('Login updated')); }}>
+          <Card title={t('Your login')}><form className="space-y-4" onSubmit={(e) => { const f = formData(e); void run(() => api('/me', 'PATCH', { email: f.email, ...(f.password ? { password: f.password } : {}) }), t('Login updated')).then(reloadMe); }}>
             <Input label={t('Email')} name="email" type="email" required defaultValue={me.user.email ?? ''} /><Input label={t('New password')} name="password" type="password" autoComplete="new-password" minLength={10} hint={t('At least 10 characters')} /><Button type="submit" busy={busy}>{t('Save')}</Button>
-          </form></Card>
+          </form>{me.user.hasPassword && <div className="mt-5 border-t border-line pt-4">{code ? <RecoveryCode code={code} done={() => { setCode(''); reloadMe(); }} label={t('Done')} /> : <><p className="mb-3 text-muted">{me.user.hasRecovery ? t('You have a recovery code. Making a new one stops the old one.') : t('Without a recovery code you cannot get back in if you forget your password.')}</p><Button tone="plain" busy={busy} onClick={async () => { const r = await run(() => api<{ recoveryCode: string }>('/me/recovery-code', 'POST')); if (r) setCode(r.recoveryCode); }}>{me.user.hasRecovery ? t('Make a new recovery code') : t('Get a recovery code')}</Button></>}</div>}</Card>
         </div>); }}</Load></>
   );
 }

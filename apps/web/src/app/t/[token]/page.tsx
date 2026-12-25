@@ -43,14 +43,19 @@ function Table({ rescan }: { rescan(): void }) {
   const [dish, setDish] = useState<Dish | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [view, setView] = useState<'menu' | 'orders'>('menu');
-  const placeKey = useRef('');
-  if (!q.data || !menu.data) return q.error || menu.error ? <div className="p-4"><ErrorNote error={(q.error ?? menu.error)!} retry={() => { q.reload(); menu.reload(); }} /></div> : <Loading />;
+  const placeKey = useRef(''), tail = useRef<Promise<unknown>>(Promise.resolve());
+  if (!q.data || !menu.data) return q.error || menu.error ? <div className="p-4"><ErrorNote error={(q.error ?? menu.error)!} retry={() => { q.reload(); menu.reload(); }} /></div> : <Loading shape="menu" />;
   const s = q.data;
   const popular = new Set(sug.data?.popular.map((x) => x.id));
   const cats = menu.data.categories.map((c) => ({ ...c, items: c.items.map((i) => (popular.has(i.id) ? { ...i, badge: t('Popular here') } : i)) }));
   const pairs = (sug.data?.goesWith ?? []).flatMap((g) => cats.flatMap((c) => c.items).filter((i) => i.id === g.id && !i.soldOut));
   const n = s.cart.lines.reduce((x, l) => x + l.qty, 0), gone = s.cart.lines.some((l) => l.soldOut);
   const add = async (l: PickedLine) => { if (await run(() => api('/c/cart', 'POST', l), t('Added'))) { setDish(null); q.reload(); } };
+  // The number changes as the guest taps. Taps are sent in order, so the last one wins, and the server's total replaces ours after it.
+  const setQty = (id: string, qty: number) => {
+    tail.current = tail.current.then(() => run(() => api(`/c/cart/${id}`, 'PATCH', { qty })));
+    q.guess((d) => { const lines = d.cart.lines.flatMap((l) => (l.id !== id ? [l] : qty ? [{ ...l, qty }] : [])); return { ...d, cart: { lines, subtotalPaise: lines.reduce((x, l) => x + l.qty * l.unitPricePaise, 0) } }; }, tail.current);
+  };
   const call = (reason: string) => run(() => api('/c/call', 'POST', { reason }), reason === 'bill' ? t('Your waiter is bringing the bill') : t('Your waiter is on the way'));
   return (
     <div className="mx-auto min-h-dvh max-w-xl pb-28">
@@ -89,7 +94,7 @@ function Table({ rescan }: { rescan(): void }) {
         {!s.cart.lines.length ? <p className="py-6 text-center text-muted">{t('Your cart is empty')}</p> : <>
           <p className="mb-2 text-sm text-muted">{t('Everyone at this table shares this cart.')}</p>
           <ul className="divide-y divide-line">{s.cart.lines.map((l) => <li key={l.id} className="flex items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="font-semibold">{l.name}{l.variantName && ` (${l.variantName})`}</p><p className="text-sm text-muted">{[...l.addOns.map((a) => a.name), l.notes].filter(Boolean).join(', ')}</p>{l.soldOut ? <p className="font-semibold text-chilli">{t('Not available any more')}</p> : <p className="num">{formatPaise(l.qty * l.unitPricePaise)}</p>}</div>
-            {l.soldOut ? <Button tone="danger" busy={busy} aria-label={t('Remove {name}', { name: l.name })} onClick={async () => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty: 0 })); q.reload(); }}>{t('Remove')}</Button> : <Stepper min={0} qty={l.qty} label={`${t('Quantity')}: ${l.name}`} set={async (qty) => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty })); q.reload(); }} />}</li>)}</ul>
+            {l.soldOut ? <Button tone="danger" busy={busy} aria-label={t('Remove {name}', { name: l.name })} onClick={async () => { await run(() => api(`/c/cart/${l.id}`, 'PATCH', { qty: 0 })); q.reload(); }}>{t('Remove')}</Button> : <Stepper min={0} qty={l.qty} label={`${t('Quantity')}: ${l.name}`} set={(qty) => setQty(l.id, qty)} />}</li>)}</ul>
           <Suggest title={t('Goes well with')} dishes={pairs} pick={(d) => { setCartOpen(false); setDish(d); }} />
           {gone && <p role="alert" className="mt-4 rounded-lg bg-chilli-soft p-3 text-chilli">{t('Remove the dish that is not available to place your order.')}</p>}
           <Button size="lg" className="mt-4 w-full" busy={busy} disabled={gone} onClick={async () => { if (await run(() => api('/c/orders', 'POST', { idempotencyKey: placeKey.current }), t('Order sent. Your waiter will come to confirm it.'))) { setCartOpen(false); setView('orders'); q.reload(); } }}>{t('Place order')} <span className="num">{formatPaise(s.cart.subtotalPaise)}</span></Button>
@@ -124,5 +129,5 @@ export default function CustomerPage({ params }: { params: Promise<{ token: stri
     return () => { off = true; };
   }, [token, scan]);
   if (error) return <main className="mx-auto max-w-md p-6 pt-16 text-center"><h1 className="text-2xl font-bold">{t('This table link does not work')}</h1><p className="mt-3 text-muted">{error.code === 'bad_table_link' ? t('Scan the QR code on your table again, or ask a waiter for help.') : t(error.message)}</p></main>;
-  return ready ? <Table key={ready} rescan={() => setScan(scan + 1)} /> : <Loading />;
+  return ready ? <Table key={ready} rescan={() => setScan(scan + 1)} /> : <Loading shape="menu" />;
 }

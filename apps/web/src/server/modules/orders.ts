@@ -7,6 +7,7 @@ import type { Ctx } from '../ctx';
 import { randomToken, verifySecret } from '../crypto';
 import { bad, conflict, forbidden, must } from '../errors';
 import { fileResponse } from '../files';
+import { log } from '../log';
 import { sendMessage } from '../messaging';
 import { whatsappOn } from '../messaging/adapters';
 import { buildPdf } from '../pdf';
@@ -30,8 +31,12 @@ export interface CartLine extends Line { id: string }
 const cartOf = (s: TableSession) => ((s.cart as { lines?: CartLine[] })?.lines ?? []) as CartLine[];
 
 /** Looks the line up in the live menu. The browser never decides a price. Guests can only order what is being served now; staff can make exceptions. */
-export async function priceLine(c: Ctx, l: Line, guest = false) {
-  const i = must(await c.db.menuItem.findUnique({ where: { id: l.menuItemId }, include: { variants: true, addOns: true } }), 'That dish is no longer on the menu');
+const dishesOf = (c: Ctx, lines: Line[]) => c.db.menuItem.findMany({ where: { id: { in: lines.map((l) => l.menuItemId) } }, include: { variants: true, addOns: true } });
+/** Prices many lines with one trip to the database. */
+export async function priceLines(c: Ctx, lines: Line[], guest = false) { const dishes = await dishesOf(c, lines); return lines.map((l) => priceWith(c, dishes, l, guest)); }
+export const priceLine = async (c: Ctx, l: Line, guest = false) => (await priceLines(c, [l], guest))[0];
+function priceWith(c: Ctx, dishes: Awaited<ReturnType<typeof dishesOf>>, l: Line, guest: boolean) {
+  const i = must(dishes.find((x) => x.id === l.menuItemId), 'That dish is no longer on the menu');
   if (!i.available || i.archived) throw conflict(`${i.name} is sold out`, 'sold_out');
   if (guest && !servedNow(c, i)) throw conflict(`${i.name} is not served at this time`, 'not_now');
   const v = l.variantId ? must(i.variants.find((x) => x.id === l.variantId), 'That size is no longer available') : null;
@@ -96,9 +101,11 @@ export async function sessionView(c: Ctx, id: string) {
 open<undefined, CustomerCtx>('GET /c/state', 'customer', {}, async ({ ctx: { c, session } }) => {
   const s = await sessionView(c, session.id);
   // A dish that went off the menu stays in view, marked, so the guest can take it out. Hiding it would block the order with no way to fix it.
-  const lines = await Promise.all(cartOf(s).map(async (l) => priceLine(c, l, true).then((p) => ({ id: l.id, ...p, soldOut: false }), async () => ({
-    id: l.id, menuItemId: l.menuItemId, name: (await c.db.menuItem.findUnique({ where: { id: l.menuItemId } }))?.name ?? '', variantName: '', addOns: [], qty: l.qty, unitPricePaise: 0, notes: l.notes, soldOut: true,
-  }))));
+  const dishes = cartOf(s).length ? await dishesOf(c, cartOf(s)) : [];
+  const lines = cartOf(s).map((l) => {
+    try { return { id: l.id, ...priceWith(c, dishes, l, true), soldOut: false }; }
+    catch { return { id: l.id, menuItemId: l.menuItemId, name: dishes.find((x) => x.id === l.menuItemId)?.name ?? '', variantName: '', addOns: [], qty: l.qty, unitPricePaise: 0, notes: l.notes, soldOut: true }; }
+  });
   const bill = s.bills[0];
   return {
     outlet: { name: c.outlet.name }, table: s.table ? { number: s.table.number } : null, session: { status: s.status },
@@ -133,8 +140,8 @@ open<typeof zQty, CustomerCtx>('PATCH /c/cart/:lineId', 'customer', { body: zQty
   editCart(ctx, (lines) => lines.flatMap((l) => (l.id !== params.lineId ? [l] : body.qty ? [{ ...l, qty: body.qty }] : []))));
 
 const zPlace = z.object({ idempotencyKey: z.string().min(1).max(80), note: zText(300).default('') });
-open<typeof zPlace, CustomerCtx>('POST /c/orders', 'customer', { body: zPlace }, ({ ctx, body }) => {
-  rateLimit(`order ${ctx.session.id}`, 10, 60);
+open<typeof zPlace, CustomerCtx>('POST /c/orders', 'customer', { body: zPlace }, async ({ ctx, body }) => {
+  await rateLimit(`order ${ctx.session.id}`, 10, 60);
   return ctx.c.tx((c) => placeOrder(c, ctx.session.id, body));
 });
 /** Turns the shared cart into an order and rings a waiter. Runs inside a transaction. */
@@ -145,8 +152,7 @@ export async function placeOrder(c: Ctx, sessionId: string, body: z.infer<typeof
     if (dup) return { orderId: dup.id };
     assertOpen(s);
     if (!cartOf(s).length) throw bad('Your cart is empty', 'empty_cart');
-    const lines = [];
-    for (const l of cartOf(s)) lines.push(await priceLine(c, l, true));
+    const lines = await priceLines(c, cartOf(s), true);
     for (const h of hooks.beforeNewItems) await h(c, s);
     const o = await c.db.order.create({
       data: { outletId: c.outletId, sessionId: s.id, source: 'qr', status: 'PENDING_CONFIRMATION', note: body.note, idempotencyKey, placedAt: c.now(), items: { create: lines.map((l) => ({ ...l, outletId: c.outletId, createdAt: c.now() })) } },
@@ -161,7 +167,7 @@ export async function placeOrder(c: Ctx, sessionId: string, body: z.infer<typeof
 }
 const zCall = z.object({ reason: z.enum(['waiter', 'bill']) });
 open<typeof zCall, CustomerCtx>('POST /c/call', 'customer', { body: zCall }, ({ ctx, body }) => ctx.c.tx(async (c) => {
-  rateLimit(`call ${ctx.session.id}`, 20, 60);
+  await rateLimit(`call ${ctx.session.id}`, 20, 60);
   const s = must(await c.db.tableSession.findUnique({ where: { id: ctx.session.id }, include: { table: true } }));
   assertOpen(s);
   const kind = body.reason === 'bill' ? 'request_bill' : 'call_waiter';
@@ -184,7 +190,7 @@ export async function attachCustomer(c: Ctx, sessionId: string, b: z.infer<typeo
   return cu;
 }
 open<typeof zCustomer, CustomerCtx>('POST /c/customer', 'customer', { body: zCustomer }, async ({ ctx, body }) => {
-  rateLimit(`cust ${ctx.session.id}`, 10, 60);
+  await rateLimit(`cust ${ctx.session.id}`, 10, 60);
   await ctx.c.tx((c) => attachCustomer(c, ctx.session.id, body));
 });
 
@@ -200,7 +206,7 @@ async function releaseToKitchen(c: Ctx, orderId: string, s: TableSession) {
   if (s.tableId) await setTableState(c, s.tableId, 'occupied', 'pos');
   c.emit({ type: 'order', sessionId: s.id });
   c.emit({ type: 'ticket', sessionId: s.id });
-  c.afterCommit(() => void printKot(c.outletId, tk.id).catch((e) => console.error('[printer]', e)));
+  c.afterCommit(() => void printKot(c.outletId, tk.id).catch((e) => log.error('kitchen ticket did not print', { outletId: c.outletId, err: e })));
   return { orderId, ticketId: tk.id, ticketNumber: tk.number };
 }
 export async function addOrder(c: Ctx, s: TableSession, lines: Line[], source: 'waiter' | 'counter', note = '') {
@@ -219,10 +225,9 @@ staff('POST /orders/:id/confirm', FLOOR, { body: z.object({ items: z.array(zLine
   const o = must(await c.db.order.findUnique({ where: { id: params.id }, include: { session: true, items: true } }), 'Order not found');
   if (!claimed.count) throw conflict('This order was already handled');
   if (body.items) {
-    const lines = [];
-    for (const l of body.items) lines.push(await priceLine(c, l));
+    const lines = await priceLines(c, body.items);
     await c.db.orderItem.deleteMany({ where: { orderId: o.id } });
-    for (const l of lines) await c.db.orderItem.create({ data: { ...l, orderId: o.id, outletId: c.outletId, createdAt: c.now() } });
+    await c.db.orderItem.createMany({ data: lines.map((l) => ({ ...l, orderId: o.id, outletId: c.outletId, createdAt: c.now() })) });
     await c.audit('order.edited_at_table', 'Order', o.id, { items: o.items.map((i) => `${i.qty} ${i.name}`) }, { items: lines.map((i) => `${i.qty} ${i.name}`) });
   }
   if (c.actor!.role === 'waiter') await c.db.tableSession.update({ where: { id: o.sessionId }, data: { waiterStaffId: c.actor!.staffId } });
@@ -269,9 +274,10 @@ staff('PATCH /sessions/:id', FLOOR, { body: z.object({ covers: z.number().int().
 export async function managerApproval(c: Ctx, pin?: string): Promise<string> {
   if (isManager(c)) return c.actor!.name;
   if (!pin) throw forbidden('A manager PIN is needed for this');
-  rateLimit(`pin ${c.outletId} ${c.actor!.userId}`, 5, 300);
+  await rateLimit(`pin ${c.outletId} ${c.actor!.userId}`, 5, 300);
   const ms = await c.db.membership.findMany({ where: { active: true, role: { in: ['owner', 'manager'] }, pinHash: { not: null } }, include: { user: true } });
-  const m = ms.find((x) => verifySecret(pin, x.pinHash));
+  let m: (typeof ms)[number] | undefined;
+  for (const x of ms) if (await verifySecret(pin, x.pinHash)) { m = x; break; }
   if (!m) throw forbidden('That manager PIN is wrong');
   return m.user.name;
 }

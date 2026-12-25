@@ -154,6 +154,10 @@ class Manager:
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.running: dict[str, tuple[dict, CameraWorker, threading.Event]] = {}
         self.stop = threading.Event()
+        self.every = 3.0
+        # The camera link listens in here (link.py).
+        self.on_config: Callable[[dict], None] = lambda _: None
+        self.on_problem: Callable[[Exception], None] = lambda e: log.warning("waiting for the web app: %s", e)
 
     def post(self, body: dict) -> dict | None:
         try:
@@ -190,7 +194,8 @@ class Manager:
     def sync(self) -> None:
         r = self.http.get("/vision/config")
         r.raise_for_status()
-        want = {c["id"]: c for c in r.json()["cameras"]}
+        answer = r.json()
+        want = {c["id"]: c for c in answer["cameras"]}
         for cid, (cfg, _, stop) in list(self.running.items()):
             if want.get(cid) != cfg:
                 stop.set()
@@ -200,13 +205,14 @@ class Manager:
                 stop, worker = threading.Event(), CameraWorker(cfg, self.detector, self.post, self.pool, self._reference(cfg))
                 self.running[cid] = (cfg, worker, stop)
                 threading.Thread(target=self._loop, args=(cfg, worker, stop), daemon=True, name=f"cam-{cid}").start()
+        self.on_config(answer)
 
     def run(self) -> None:
         while not self.stop.is_set():
             try:
                 self.sync()
             except (httpx.HTTPError, ValueError) as e:
-                log.warning("waiting for the web app: %s", e)
-            self.stop.wait(3)
+                self.on_problem(e)
+            self.stop.wait(self.every)
         for _, _, s in self.running.values():
             s.set()

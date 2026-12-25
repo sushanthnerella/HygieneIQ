@@ -7,6 +7,7 @@ import { ctxFor, type Ctx } from '../ctx';
 import { randomToken } from '../crypto';
 import { prisma } from '../db';
 import { env } from '../env';
+import { log } from '../log';
 import { conflict, must } from '../errors';
 import { sendMessage } from '../messaging';
 import { MANAGE } from '../roles';
@@ -52,7 +53,7 @@ open('POST /public/feedback/:token', 'public', {
     x.emit({ type: 'feedback' });
   });
   // The word list above already raised anything urgent; a local model then refines the labels in the background.
-  if (body.comment && env.aiProvider !== 'fallback') void refine(c, f.id, body).catch((e) => console.error('[feedback]', e));
+  if (body.comment && env.aiProvider !== 'fallback') void refine(c, f.id, body).catch((e) => log.error('review labelling failed', { outletId: c.outletId, err: e }));
   // The same answer for every rating: no review gating (ADR-006).
   return { ok: true, reviewUrl: c.outlet.googleReviewUrl || null };
 });

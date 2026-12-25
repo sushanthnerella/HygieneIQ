@@ -1,9 +1,11 @@
 'use client';
 import Link from 'next/link';
+import { GettingStarted } from '@/components/onboarding';
 import { STATES } from '@/components/order/table-map';
 import { Badge, Card, Load, PageHead, Stat } from '@/components/ui';
 import { useApi } from '@/lib/client';
 import { useT } from '@/lib/i18n';
+import { useMe } from '@/lib/me';
 import { formatPaise } from '@/lib/money';
 import { formatDay } from '@/lib/time';
 
@@ -12,10 +14,12 @@ interface D {
   ratings: { avg: number | null; n: number; top: { name: string; avg: number }[]; bottom: { name: string; avg: number }[]; complaints: { comment: string; overall: number }[] }; lowStock: string[]; expiring: { name: string; batchNo: string; daysLeft: number }[]; readiness: { score: number; reasons: string[] } | null; openTasks: number;
 }
 export default function Dashboard() {
+  const me = useMe();
   const t = useT();
   const q = useApi<D>('/dashboard', 'bill order ticket table feedback inventory compliance staff clock');
   const link = 'inline-flex min-h-11 items-center font-semibold text-leaf underline';
   return <Load q={q}>{(d) => <><PageHead title={t('Today')} sub={formatDay(d.day)} />
+    {['owner', 'manager'].includes(me.role!) && <GettingStarted />}
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label={t('Sales')} value={formatPaise(d.today.salesPaise)} sub={t('{n} bills', { n: d.today.bills })} /><Stat label={t('Orders')} value={d.today.orders} sub={t('{n} guests', { n: d.today.covers })} /><Stat label={t('Average bill')} value={formatPaise(d.today.averageBillPaise)} /><Stat label={t('Staff checked in')} value={d.staffOnShift} sub={t('{n} waiters', { n: d.waitersOnShift })} />
       <Stat label={t('Orders to confirm')} value={d.pendingOrders} tone={d.pendingOrders ? 'amber' : undefined} /><Stat label={t('Late in the kitchen')} value={d.kitchenLate} tone={d.kitchenLate ? 'red' : undefined} /><Stat label={t('Rating, last 7 days')} value={d.ratings.avg ? `${d.ratings.avg.toFixed(1)} / 5` : '–'} sub={t('from {n} guests', { n: d.ratings.n })} /><Stat label={t('Open tasks')} value={d.openTasks} />

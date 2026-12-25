@@ -12,7 +12,7 @@ import { tableToken } from './modules/outlet';
 const MAGIC = Buffer.from('HIQ1');
 const models = Prisma.dmmf.datamodel.models;
 /** Logins and codes never leave the server they were made on. */
-const SCOPED = models.filter((m) => m.fields.some((f) => f.name === 'outletId') && !['AuthSession', 'OtpChallenge', 'Membership'].includes(m.name));
+const SCOPED = models.filter((m) => m.fields.some((f) => f.name === 'outletId') && !['AuthSession', 'OtpChallenge', 'Membership', 'CameraLink'].includes(m.name));
 /** Parents before children, so foreign keys hold while importing. */
 const ORDER = (() => {
   const out: typeof SCOPED = [], names = new Set(SCOPED.map((m) => m.name));

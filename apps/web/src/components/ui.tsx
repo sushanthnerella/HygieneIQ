@@ -62,7 +62,19 @@ export function Stat({ label, value, sub, tone }: { label: string; value: React.
 export function Empty({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return <div className="rounded-xl border border-dashed border-line p-8 text-center text-muted"><p>{children}</p>{action && <div className="mt-4">{action}</div>}</div>;
 }
-export function Loading() { const t = useT(); return <p role="status" className="p-8 text-center text-muted">{t('Loading…')}</p>; }
+/** Grey shapes about the size of what is coming, so the page does not look empty and does not jump when it arrives. */
+export function Loading({ shape = 'page' }: { shape?: 'page' | 'menu' }) {
+  const t = useT();
+  const bar = (w: string, h = 'h-4') => <div className={cx('shimmer rounded', h, w)} />;
+  return <div role="status" className={cx(shape === 'menu' ? 'mx-auto min-h-dvh max-w-xl' : 'min-h-[70dvh]')}><span className="sr-only">{t('Loading…')}</span><div aria-hidden>
+    {shape === 'menu' ? <><div className="h-[8.6rem] bg-bottle" /><div className="space-y-3 p-4"><div className="shimmer h-13 rounded-lg" /><div className="shimmer h-11 rounded-lg" />{[0, 1, 2, 3].map((i) => <div key={i} className="flex gap-4 py-3"><div className="flex-1 space-y-2 pt-1">{bar('w-1/2', 'h-5')}{bar('w-1/4')}{bar('w-5/6')}</div><div className="shimmer size-24 rounded-xl" /></div>)}</div></>
+      : <div className="space-y-5 p-1"><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="shimmer h-24 rounded-xl" />)}</div><div className="space-y-3 rounded-xl border border-line bg-white p-5">{bar('w-1/3', 'h-6')}{[0, 1, 2, 3, 4].map((i) => <div key={i}>{bar(i % 2 ? 'w-full' : 'w-11/12')}</div>)}</div></div>}
+  </div></div>;
+}
+export function More({ q }: { q: { data?: { next: string | null }; busy: boolean; more(): void } }) {
+  const t = useT();
+  return q.data?.next ? <div className="mt-4 text-center"><Button tone="plain" busy={q.busy} onClick={q.more}>{t('Show older')}</Button></div> : null;
+}
 export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }) {
   const t = useT();
   return <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-chilli-soft p-4 text-chilli"><span>{t(error.message)}</span>{retry && <Button size="sm" tone="plain" onClick={retry}>{t('Try again')}</Button>}</div>;

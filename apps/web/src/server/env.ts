@@ -1,5 +1,8 @@
 import path from 'node:path';
 
+/** SIGNUP=closed keeps a hosted server invitation-only. A local PC holds one restaurant, made by its installer. */
+export const signupOpen = () => env.mode === 'cloud' && process.env.SIGNUP !== 'closed';
+
 /** Read lazily so tests and the installer can set values before first use. */
 export const env = {
   get mode(): 'cloud' | 'onprem' { return process.env.DEPLOYMENT_MODE === 'onprem' ? 'onprem' : 'cloud'; },

@@ -39,16 +39,20 @@ export async function deduct(c: Ctx, ing: Ingredient, need: number, orderId: str
 /** Ingredient quantities these dishes use, by their recipes. */
 async function needsOf(c: Ctx, items: { menuItemId: string; variantId: string | null; qty: number }[]) {
   const needs = new Map<string, number>();
+  const [recipe, variants] = await Promise.all([
+    c.db.recipeLine.findMany({ where: { itemId: { in: items.map((i) => i.menuItemId) } } }), c.db.variant.findMany({ where: { id: { in: items.flatMap((i) => i.variantId ?? []) } } }),
+  ]);
   for (const i of items) {
-    const [lines, v] = await Promise.all([c.db.recipeLine.findMany({ where: { itemId: i.menuItemId } }), i.variantId ? c.db.variant.findUnique({ where: { id: i.variantId } }) : null]);
-    for (const l of lines) needs.set(l.ingredientId, (needs.get(l.ingredientId) ?? 0) + l.qty * i.qty * (v?.recipeMult ?? 1));
+    const mult = variants.find((v) => v.id === i.variantId)?.recipeMult ?? 1;
+    for (const l of recipe) if (l.itemId === i.menuItemId) needs.set(l.ingredientId, (needs.get(l.ingredientId) ?? 0) + l.qty * i.qty * mult);
   }
   return needs;
 }
 hooks.onConfirmed.push(async (c, items, orderId) => {
   if (!c.features.inventory) return;
   const needs = await needsOf(c, items);
-  for (const [id, need] of needs) await deduct(c, await c.db.ingredient.findUniqueOrThrow({ where: { id } }), need, orderId);
+  const used = await c.db.ingredient.findMany({ where: { id: { in: [...needs.keys()] } } });
+  for (const ing of used) await deduct(c, ing, needs.get(ing.id)!, orderId);
   if (needs.size) c.emit({ type: 'inventory' });
 });
 /** A void before cooking puts the ingredients back; after that the food is already used. */

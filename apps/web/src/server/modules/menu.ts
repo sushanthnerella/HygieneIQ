@@ -3,9 +3,12 @@ import { localMinutes } from '@/lib/time';
 import { open, staff } from '../api/router';
 import type { Ctx } from '../ctx';
 import { ctxFor } from '../ctx';
+import { menuVersionKey } from '../bus';
 import { prisma } from '../db';
 import { conflict, forbidden, must, notFound } from '../errors';
-import { fileResponse, readFile, saveFile } from '../files';
+import { fileResponse, readFile, saveFile, toJpeg, toWebp } from '../files';
+import { kv } from '../kv';
+import { log } from '../log';
 import { CASH, FLOOR, MANAGE } from '../roles';
 import { zDataUrl, zName, zPaise, zText } from '../validate';
 import { tableFromToken } from './outlet';
@@ -97,7 +100,7 @@ staff('DELETE /menu/items/:id', MANAGE, {}, async ({ ctx, params }) => {
 });
 staff('POST /menu/items/:id/photo', MANAGE, { body: z.object({ dataUrl: zDataUrl }) }, async ({ ctx, params, body }) => {
   must(await ctx.db.menuItem.findUnique({ where: { id: params.id } }), 'Item not found');
-  const f = await saveFile(ctx, 'menu_photo', body.dataUrl, { imagesOnly: true });
+  const f = await saveFile(ctx, 'menu_photo', await toWebp(body.dataUrl), { imagesOnly: true });
   await ctx.db.menuItem.update({ where: { id: params.id }, data: { photoFileId: f.id } });
   ctx.emit({ type: 'menu' });
   return { fileId: f.id };
@@ -108,11 +111,24 @@ export function servedNow(c: Ctx, item: { menuPeriods: unknown }) {
   const min = localMinutes(c.now(), c.tz), now = c.settings.mealPeriods.filter((p) => min >= p.startMin && min < p.endMin).map((p) => p.key);
   return !strs(item.menuPeriods).length || strs(item.menuPeriods).some((p) => now.includes(p));
 }
+const loadMenu = (c: Ctx) => c.db.category.findMany({ orderBy: { sort: 'asc' }, include: { items: { where: { archived: false }, orderBy: { createdAt: 'asc' }, include: full } } });
+/**
+ * Every guest who scans asks for the same menu, so it is kept for a minute. The key holds a version that goes up on every menu change
+ * (see bus.ts), so a dish marked sold out disappears at once. What is served at this hour is decided afterwards, and prices are always
+ * read from the database when an order is placed.
+ */
+async function wholeMenu(c: Ctx): Promise<Awaited<ReturnType<typeof loadMenu>>> {
+  try {
+    const key = `menu:${c.outletId}:${(await kv().get(menuVersionKey(c.outletId))) ?? 0}`, hit = await kv().get(key);
+    if (hit) return JSON.parse(hit) as Awaited<ReturnType<typeof loadMenu>>;
+    const m = await loadMenu(c);
+    await kv().set(key, JSON.stringify(m), 60);
+    return m;
+  } catch (err) { log.warn('menu cache is off', { err }); return loadMenu(c); }
+}
 /** The menu a diner sees right now: current meal period only, sold-out items flagged. */
 export async function publicMenu(c: Ctx) {
-  const cats = await c.db.category.findMany({
-    orderBy: { sort: 'asc' }, include: { items: { where: { archived: false }, orderBy: { createdAt: 'asc' }, include: full } },
-  });
+  const cats = await wholeMenu(c);
   return cats.map((k) => ({
     id: k.id, name: k.name, nameHi: k.nameHi, nameTe: k.nameTe,
     items: k.items.filter((i) => servedNow(c, i)).map((i) => ({
@@ -127,8 +143,10 @@ open('GET /public/menu/:token', 'public', { rate: { max: 300, windowSec: 60 } },
   return { outlet: { name: c.outlet.name }, table: { number: table.number }, categories: await publicMenu(c) };
 });
 /** Menu photos are the only files anyone can fetch without signing in. */
-open('GET /public/photo/:id', 'public', {}, async ({ params }) => {
+open('GET /public/photo/:id', 'public', {}, async ({ params, query }) => {
   const f = await prisma.fileAsset.findUnique({ where: { id: params.id } });
   if (f?.kind !== 'menu_photo') throw notFound();
-  return fileResponse((await readFile(await ctxFor(f.outletId), f.id)).data, f.mime, undefined, 'public, max-age=86400, immutable');
+  const { data } = await readFile(await ctxFor(f.outletId), f.id), keep = 'public, max-age=86400, immutable';
+  // Instagram accepts only JPEG.
+  return query.get('as') === 'jpg' ? fileResponse(await toJpeg(data), 'image/jpeg', undefined, keep) : fileResponse(data, f.mime, undefined, keep);
 });

@@ -1,12 +1,10 @@
 import Link from 'next/link';
-import { env } from '@/server/env';
-import { canTextCodes } from '@/server/messaging/adapters';
+import { env, signupOpen } from '@/server/env';
 import { btn } from '@/components/ui-classes';
 
 export const dynamic = 'force-dynamic';
 
 export default function Home() {
-  const cloud = env.mode === 'cloud';
   return (
     <main className="min-h-dvh bg-bottle text-white">
       <div className="mx-auto flex min-h-dvh max-w-5xl flex-col justify-between gap-12 px-6 py-8">
@@ -17,9 +15,10 @@ export default function Home() {
           <div className="mt-8 flex flex-wrap gap-3">
             {env.demo && <Link href="/demo" className={btn('warn', 'lg')}>Open Demo Bistro</Link>}
             <Link href="/login" className={btn(env.demo ? 'plain' : 'warn', 'lg')}>Sign in</Link>
-            {cloud && canTextCodes() && <Link href="/signup" className="inline-flex min-h-14 items-center rounded-lg px-6 text-lg font-semibold text-white underline underline-offset-4 hover:bg-bottle-2">Add your restaurant</Link>}
+            {signupOpen() && <Link href="/signup" className="inline-flex min-h-14 items-center rounded-lg px-6 text-lg font-semibold text-white underline underline-offset-4 hover:bg-bottle-2">Add your restaurant</Link>}
           </div>
         </div>
+        <p><Link href="/guide" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-4">How to use HygieneIQ</Link></p>
         <p className="max-w-[80ch] text-sm text-white/65">HygieneIQ helps you stay inspection-ready. It is not a food-safety certification or legal, tax or payroll advice.</p>
       </div>
     </main>

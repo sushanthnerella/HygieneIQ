@@ -42,7 +42,7 @@ export default function KdsPage() {
               <p className="num mb-1 text-sm text-muted">KOT {x.number}</p>
               <ul className="space-y-1.5">{x.items.map((i) => <li key={i.id} className={cx('text-lg leading-snug', i.void && 'text-muted line-through')}><span className="num font-bold">{i.qty} ×</span> {i.name}{i.variantName && ` (${i.variantName})`}{i.addOns.length > 0 && <span className="block pl-7 text-base">+ {i.addOns.join(', ')}</span>}{i.notes && <span className="block pl-7 text-base font-semibold text-chilli">{i.notes}</span>}{i.void && <span className="ml-2 inline-block no-underline">{t('Cancelled')}</span>}</li>)}</ul>
               {x.note && <p className="mt-2 rounded bg-turmeric-soft p-2">{x.note}</p>}
-              {k !== 'READY' ? <Button size="lg" className="mt-4 w-full" onClick={async () => { await run(() => api(`/tickets/${x.id}/status`, 'POST', { status: k === 'NEW' ? 'PREPARING' : 'READY' })); q.reload(); }}>{k === 'NEW' ? t('Start preparing') : t('Mark ready')}</Button> : <p className="mt-3 text-muted">{t('Waiting for the waiter')}</p>}
+              {k !== 'READY' ? <Button size="lg" className="mt-4 w-full" onClick={() => { const status = k === 'NEW' ? 'PREPARING' : 'READY'; q.guess((y) => ({ ...y, tickets: y.tickets.map((z) => (z.id === x.id ? { ...z, status } : z)) }), run(() => api(`/tickets/${x.id}/status`, 'POST', { status }))); }}>{k === 'NEW' ? t('Start preparing') : t('Mark ready')}</Button> : <p className="mt-3 text-muted">{t('Waiting for the waiter')}</p>}
             </li>; })}{!list.length && <li className="py-6 text-center text-white/50">{t('Nothing here')}</li>}</ul></section>); })}</main>}</Load>
     </div>
   );

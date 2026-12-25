@@ -121,7 +121,7 @@ export default function MenuPage() {
                   <p className="text-sm text-muted">{i.variants.length ? i.variants.map((v) => `${v.name} ${formatPaise(v.pricePaise)}`).join(', ') : formatPaise(i.pricePaise)}{i.menuPeriods.length > 0 && ` · ${i.menuPeriods.map((p) => t(p)).join(', ')}`}</p>
                 </div>
                 {!i.available && <Badge tone="red">{t('Sold out')}</Badge>}
-                <Button size="sm" tone="plain" aria-label={`${i.available ? t('Mark sold out') : t('Mark available')}: ${i.name}`} onClick={() => run(() => api(`/menu/items/${i.id}`, 'PATCH', { available: !i.available }))}>{i.available ? t('Mark sold out') : t('Mark available')}</Button>
+                <Button size="sm" tone="plain" aria-label={`${i.available ? t('Mark sold out') : t('Mark available')}: ${i.name}`} onClick={() => q.guess((m) => ({ ...m, categories: m.categories.map((k) => ({ ...k, items: k.items.map((x) => (x.id === i.id ? { ...x, available: !i.available } : x)) })) }), run(() => api(`/menu/items/${i.id}`, 'PATCH', { available: !i.available })))}>{i.available ? t('Mark sold out') : t('Mark available')}</Button>
                 {canEdit && <><Button size="sm" tone="plain" aria-label={`${t('Edit')}: ${i.name}`} onClick={() => setEdit({ item: i })}>{t('Edit')}</Button>
                   <Button size="sm" tone="ghost" aria-label={`${t('Remove')}: ${i.name}`} onClick={() => { if (confirm(t('Remove {name} from the menu?', { name: i.name }))) void run(() => api(`/menu/items/${i.id}`, 'DELETE'), t('Removed from the menu')); }}>{t('Remove')}</Button></>}
               </li>

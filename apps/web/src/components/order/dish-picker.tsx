@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { DietMark, DishPhoto } from '@/components/food';
 import { Button, Modal, cx } from '@/components/ui';
 import { localName, useI18n } from '@/lib/i18n';
@@ -56,7 +56,7 @@ export function DishBrowser({ cats, onPick, compact }: { cats: Cat[]; onPick(d: 
   const [veg, setVeg] = useState(false);
   const [avoid, setAvoid] = useState<string[]>([]);
   const allergens = useMemo(() => [...new Set(cats.flatMap((c) => c.items.flatMap((i) => i.allergens)))].sort(), [cats]);
-  const s = q.trim().toLowerCase();
+  const s = useDeferredValue(q).trim().toLowerCase(); // typing stays smooth on a slow phone; the list follows
   const shown = cats.map((c) => ({ ...c, items: c.items.filter((i) => (!veg || i.diet === 'veg') && !i.allergens.some((a) => avoid.includes(a)) && (!s || [i.name, i.nameHi, i.nameTe, i.descEn].some((x) => x.toLowerCase().includes(s)))) })).filter((c) => c.items.length);
   const chip = (on: boolean) => cx('min-h-11 shrink-0 rounded-full border px-4 font-medium', on ? 'border-leaf bg-leaf text-white' : 'border-line bg-white');
   return (

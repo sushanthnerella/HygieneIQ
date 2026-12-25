@@ -1,5 +1,5 @@
-# The hosted version on one server. Set up with: sudo bash scripts/install-cloud.sh your.domain   (docs/DEPLOY_AWS.md)
-# Run one web container only: live updates and background jobs are held in that process (ADR-102).
+# The hosted version on one machine. Set up with: sudo bash scripts/install-cloud.sh your.domain   (docs/DEPLOY_AWS.md)
+# One app server with SQLite. For several, the installer's --servers option adds docker-compose.scale.yml (Postgres and Redis).
 x-common: &common
   restart: unless-stopped
   init: true
@@ -7,14 +7,14 @@ x-common: &common
 services:
   proxy:
     <<: *common
-    image: caddy:2-alpine
+    build: { context: ., dockerfile: infra/web.Dockerfile, target: proxy, args: { DB_PROVIDER: "${DB_PROVIDER:-sqlite}" } }
     ports: ["80:80", "443:443"]
     environment: { SITE_ADDRESS: "${SITE_ADDRESS:?Run scripts/install-cloud.sh first}" }
-    volumes: ["./infra/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    volumes: ["caddy:/data"]
     depends_on: { web: { condition: service_healthy } }
   web:
     <<: *common
-    build: { context: ., dockerfile: infra/web.Dockerfile }
+    build: { context: ., dockerfile: infra/web.Dockerfile, target: web, args: { DB_PROVIDER: "${DB_PROVIDER:-sqlite}" } }
     env_file: .env
     environment:
       DATABASE_URL: file:/data/app.db
@@ -22,9 +22,10 @@ services:
       TRUST_PROXY: "1" # the proxy above
       VISION_URL: http://vision:8100
       OLLAMA_URL: http://ollama:11434
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
     volumes: ["./data:/data"]
     stop_grace_period: 20s
-  vision: # only when COMPOSE_PROFILES contains cameras
+  vision: # only when COMPOSE_PROFILES contains cameras. Restaurants that use the camera link do not need it
     <<: *common
     profiles: [cameras]
     build: { context: ., dockerfile: infra/vision.Dockerfile }
@@ -35,6 +36,12 @@ services:
     profiles: [ai]
     image: ollama/ollama
     volumes: ["ollama:/root/.ollama"]
+  tracing: # only when COMPOSE_PROFILES contains tracing. Seen through an SSH tunnel, never from the internet
+    <<: *common
+    profiles: [tracing]
+    image: jaegertracing/all-in-one:1.76.0
+    environment: { MEMORY_MAX_TRACES: "20000" }
+    ports: ["127.0.0.1:16686:16686"]
 volumes:
   caddy:
   ollama:

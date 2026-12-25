@@ -2,11 +2,16 @@
 # Puts HygieneIQ on one cloud server (Ubuntu 24.04), with https:   sudo bash scripts/install-cloud.sh app.example.com
 #   --demo      a public demo: Demo Bistro, login code 123456, simulated payments. Never for a real restaurant
 #   --cameras   also run the camera service        --ai   also run local AI models (8 GB memory or more)
+#   --servers N run N app servers with Postgres and Redis (4 GB memory for 2). Choose it at the first install: data does not move from SQLite by itself
+#   --tracing   record the path of each request, to find slow parts (see docs/OPERATIONS.md)
+#   --invite-only   no public sign-up; you add each restaurant with scripts/cloud.sh
 # Safe to run again: settings, keys and data are kept. Step-by-step guide: docs/DEPLOY_AWS.md
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-DOMAIN=""; DEMO=0; PROFILES=()
-for a in "$@"; do case $a in --demo) DEMO=1;; --cameras) PROFILES+=(cameras);; --ai) PROFILES+=(ai);; -*) die "Unknown option $a";; *) DOMAIN=$a;; esac; done
+DOMAIN=""; DEMO=0; PROFILES=(); SERVERS=1; SIGNUP=
+while [ $# -gt 0 ]; do a=$1; shift; case $a in --servers) SERVERS=${1:?Give a number after --servers}; shift;; --tracing) PROFILES+=(tracing);; --invite-only) SIGNUP=closed;; --demo) DEMO=1;; --cameras) PROFILES+=(cameras);; --ai) PROFILES+=(ai);; -*) die "Unknown option $a";; *) DOMAIN=$a;; esac; done
+[[ "$SERVERS" =~ ^[1-9]$ ]] || die "--servers takes a number from 1 to 9"
+[ "$DEMO$SERVERS" = 11 ] || [ "$DEMO" = 0 ] || die "A demo runs on one server"
 [ "$(id -u)" = 0 ] || die "Run this with sudo"
 [[ "$DOMAIN" =~ ^[a-z0-9.-]+$ ]] || die "Give your domain name, for example: sudo bash scripts/install-cloud.sh app.example.com"
 say "1/5 Checking this server"
@@ -37,10 +42,22 @@ ENV
   echo "Created .env with new secret keys"
 fi
 [ "$DEMO" = "$(sed -n 's/^DEMO_MODE=//p' .env)" ] || die "This server was set up with DEMO_MODE=$(sed -n 's/^DEMO_MODE=//p' .env). Demo and real restaurants must not share a server."
+was=$(grep -q '^DB_PROVIDER=postgresql' .env && echo many || echo one)
+[ -f data/app.db ] || [ "$was" = many ] || was=$([ "$SERVERS" -gt 1 ] && echo many || echo one)
+if [ "$was" = many ] && [ "$SERVERS" = 1 ]; then SERVERS=$(sed -n 's/^WEB_SERVERS=//p' .env); SERVERS=${SERVERS:-2}; fi
+[ "$was" = one ] && [ "$SERVERS" -gt 1 ] && die "This server already has data in SQLite. To use several servers, install on a new machine with --servers and move each restaurant with an export (Settings, Move)."
 put() { sed -i "/^$1=/d" .env; echo "$1=$2" >> .env; }
 put SITE_ADDRESS "$DOMAIN"; put PUBLIC_URL "https://$DOMAIN"
 put COMPOSE_PROFILES "$(IFS=,; echo "${PROFILES[*]}")"
 grep -q '^AI_PROVIDER=' .env || put AI_PROVIDER "$([[ " ${PROFILES[*]} " == *" ai "* ]] && echo auto || echo fallback)"
+[ -n "$SIGNUP" ] || SIGNUP=$(sed -n 's/^SIGNUP=//p' .env); put SIGNUP "${SIGNUP:-open}"
+if [ "$SERVERS" -gt 1 ]; then
+  put DB_PROVIDER postgresql; put WEB_SERVERS "$SERVERS"; put COMPOSE_FILE docker-compose.yml:docker-compose.scale.yml
+  grep -q '^POSTGRES_PASSWORD=' .env || put POSTGRES_PASSWORD "$(rand)"
+  # 2 AM in India. With one server the app does this itself.
+  [ -d /etc/cron.d ] && echo "30 20 * * * root bash $ROOT/scripts/cloud.sh backup >/var/log/hygieneiq-backup.log 2>&1" > /etc/cron.d/hygieneiq-backup
+fi
+[[ " ${PROFILES[*]} " == *" tracing "* ]] && put OTEL_EXPORTER_OTLP_ENDPOINT http://tracing:4318 || sed -i '/^OTEL_EXPORTER_OTLP_ENDPOINT=/d' .env
 mkdir -p data && chown 1000:1000 data && chmod 700 data
 say "3/5 Building (5 to 10 minutes the first time)"; docker compose build
 say "4/5 Starting"; docker compose up -d --remove-orphans --wait --wait-timeout 180 || { docker compose logs --tail 40; die "It did not start. The log is above."; }
@@ -49,6 +66,7 @@ for _ in $(seq 60); do curl -fsS "${k[@]}" -m 5 "https://$DOMAIN/api/health" >/d
 [ "${ok:-0}" = 1 ] || die "The app runs, but https://$DOMAIN does not answer yet. Check that ports 80 and 443 are open and the DNS record is right, then: sudo docker compose logs proxy"
 say "5/5 Done: https://$DOMAIN"
 if [ "$DEMO" = 1 ]; then echo "Open https://$DOMAIN/demo"; else
-  echo "Add your first restaurant:  sudo bash scripts/cloud.sh add-restaurant \"Restaurant name\" \"Owner's name\" 98xxxxxxxx"
+  [ "${SIGNUP:-open}" = open ] && echo "Anyone can now create a restaurant at https://$DOMAIN/signup. The guide for them is https://$DOMAIN/guide"
+  echo "Or add one yourself:  sudo bash scripts/cloud.sh add-restaurant \"Restaurant name\" \"Owner's name\" 98xxxxxxxx"
   echo "Keep a copy of APP_SECRET from $ROOT/.env somewhere safe. Without it, bank details in a backup cannot be read."
 fi

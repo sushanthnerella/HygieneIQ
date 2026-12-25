@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import { env } from './env';
 
 const key = (purpose: string) => createHmac('sha256', env.secret).update(purpose).digest();
@@ -16,12 +17,14 @@ export function decrypt(enc: string): string {
   d.setAuthTag(b.subarray(12, 28));
   return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
 }
-export function hashSecret(s: string): string {
-  const salt = randomBytes(16);
-  return `${salt.toString('hex')}:${scryptSync(s, salt, 32).toString('hex')}`;
-}
-export function verifySecret(s: string, hash: string | null | undefined): boolean {
+/** Argon2id, 19 MB and 2 passes (the OWASP minimum). Runs off the main thread, so one login does not hold up everyone's orders. */
+const ARGON = { memoryCost: 19_456, timeCost: 2, parallelism: 1 };
+export const hashSecret = (s: string): Promise<string> => argonHash(s, ARGON);
+/** Passwords and PINs saved before Argon2id still work; `needsRehash` says when to replace them. */
+export const needsRehash = (hash: string) => !hash.startsWith('$argon2id$');
+export async function verifySecret(s: string, hash: string | null | undefined): Promise<boolean> {
   if (!hash) return false;
+  if (!needsRehash(hash)) return argonVerify(hash, s).catch(() => false);
   const [salt, h] = hash.split(':');
   return timingSafeEqual(scryptSync(s, Buffer.from(salt, 'hex'), 32), Buffer.from(h, 'hex'));
 }

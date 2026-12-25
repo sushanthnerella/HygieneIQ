@@ -38,10 +38,10 @@ describe('PLT tenancy, access, audit', () => {
     for (const c of roles) for (const p of ['/payroll', '/outlet/settings', '/audit', '/coupons', '/staff', '/campaigns', '/ai/forecast', '/cameras']) expect((await c.get(p)).status, p).toBe(403);
     for (const c of roles) expect((await c.post('/portability/export', { passphrase: 'long enough pass' })).status).toBe(403);
   });
-  stillOpen('PLT-01 an organisation can add a second outlet', async () => {
-    const paths = routes.filter((r) => r.method === 'POST' && /outlets?$/.test(r.pattern) && r.pattern !== '/me/outlet').map((r) => r.pattern);
-    const again = await anon.post('/auth/signup', { restaurantName: 'Second Branch', ownerName: 'Asha', phone: a.ownerPhone });
-    expect(paths.length > 0 || again.status === 200, `no route creates an outlet in an existing organisation, and signing up again says "${again.body.error}"`).toBe(true);
+  it('PLT-01 an organisation can add a second outlet', async () => {
+    expect((await a.owner.post('/me/outlets', { name: 'Second Branch' })).status).toBe(200);
+    const [one, two] = await prisma.outlet.findMany({ where: { OR: [{ id: a.outletId }, { name: 'Second Branch' }] } }); expect(two.organisationId).toBe(one.organisationId);
+    await a.owner.post('/me/outlet', { outletId: a.outletId });
   });
   it('PLT-07 a discount given through a coupon is in the audit log like any other discount', async () => {
     const d = await dine(a, w.client, 4, [{ menuItemId: (await addItem(a, 'Tea', 20)).id, qty: 1 }]); await w.client.post(`/sessions/${d.sessionId}/bill`, { couponCode: 'VICTIM10' });

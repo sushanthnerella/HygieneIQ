@@ -2,6 +2,8 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 const g = globalThis as unknown as { __hiqPrisma?: PrismaClient };
 
+export const isPostgres = () => /^postgres/.test(process.env.DATABASE_URL ?? '');
+
 function create(): PrismaClient {
   // `next build` imports this file without a database; the server refuses to start without one (instrumentation.ts).
   const url = process.env.DATABASE_URL || 'file:/nonexistent/app.db';

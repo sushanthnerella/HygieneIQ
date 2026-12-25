@@ -3,6 +3,8 @@ import { singular } from '@/lib/plural';
 import type { Ctx } from '../ctx';
 import { prisma } from '../db';
 import { publish } from '../bus';
+import { isPaused } from '../breaker';
+import { withLock } from '../kv';
 import { adapterFor, connected, online, type Channel } from './adapters';
 import { TEMPLATES, fill, type MessageType } from './templates';
 
@@ -35,7 +37,7 @@ export async function sendMessage(c: Ctx, m: Outgoing) {
 let running: Promise<number> | null = null;
 /** Sends everything waiting. Only one run at a time, so a message cannot go out twice. */
 export function dispatchDue(): Promise<number> {
-  return (running ??= dispatch().finally(() => { running = null; }));
+  return (running ??= withLock('messages', dispatch).then((n) => n ?? 0).finally(() => { running = null; }));
 }
 async function dispatch(): Promise<number> {
   const due = await prisma.message.findMany({
@@ -63,6 +65,8 @@ async function dispatch(): Promise<number> {
       await prisma.message.update({ where: { id: m.id }, data: { status: 'sent', provider: a.name, providerRef: ref, sentAt: new Date(), attempts: { increment: 1 }, error: '' } });
       sent++;
     } catch (e) {
+      // Not this message's fault: wait for the service without using up its tries.
+      if (isPaused(e)) { await prisma.message.update({ where: { id: m.id }, data: { status: 'retry', nextAttemptAt: new Date(Date.now() + 60_000), error: (e as Error).message } }); touched.add(m.outletId); continue; }
       const n = m.attempts + 1;
       await prisma.message.update({
         where: { id: m.id },

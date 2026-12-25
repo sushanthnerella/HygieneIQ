@@ -1,4 +1,4 @@
-import type { AuthSession, Outlet, TableSession, User } from '@prisma/client';
+import type { AuthSession, CameraLink, Outlet, TableSession, User } from '@prisma/client';
 import { Ctx, ctxFor, type Actor, type Role } from '../ctx';
 import { prisma } from '../db';
 import { env } from '../env';
@@ -7,6 +7,8 @@ import { safeEqual, sha256 } from '../crypto';
 import type { Route } from './router';
 
 export interface UserCtx { user: User; session: AuthSession; }
+/** Our own camera service (link is null, sees every directly connected camera) or one restaurant's camera link (sees only its own). */
+export interface VisionCtx { link: CameraLink | null; }
 export interface CustomerCtx { c: Ctx; session: TableSession; }
 
 /** Several logins can live in one browser (the demo panel shows four at once); each has its own cookie. */
@@ -44,8 +46,14 @@ export async function resolveCtx(req: Request, url: URL, route: Route): Promise<
   if (access === 'public') return null;
   if (access === 'customer') return customerFromToken(req.headers.get('x-table-session') ?? url.searchParams.get('ts'));
   if (access === 'vision') {
+    const key = req.headers.get('x-camera-link');
+    if (key) {
+      const link = await prisma.cameraLink.findUnique({ where: { keyHash: sha256(key) } });
+      if (!link) throw new ApiError(401, 'This camera link was replaced or removed. Download it again from the Cameras page.', 'unauthorised');
+      return { link } satisfies VisionCtx;
+    }
     if (!env.visionSecret || !safeEqual(req.headers.get('x-vision-secret') ?? '', env.visionSecret)) throw new ApiError(401, 'Bad vision secret', 'unauthorised');
-    return null;
+    return { link: null } satisfies VisionCtx;
   }
   const u = await userFromRequest(req, url);
   if (!u) throw new ApiError(401, 'Sign in to continue', 'unauthorised');

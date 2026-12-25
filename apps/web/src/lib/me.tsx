@@ -6,7 +6,7 @@ import { HttpError, useApi } from './client';
 export const homeFor = (role: string | null) => (role === 'waiter' ? '/waiter' : role === 'kitchen' ? '/kds' : role === 'platform' ? '/platform' : role === 'consultant' ? '/app/compliance' : '/app');
 
 export interface Me {
-  user: { id: string; name: string; phone: string | null; email: string | null; locale: string; isPlatformAdmin: boolean; hasPassword: boolean };
+  user: { id: string; name: string; phone: string | null; email: string | null; locale: string; isPlatformAdmin: boolean; hasPassword: boolean; hasRecovery: boolean };
   role: 'owner' | 'manager' | 'cashier' | 'waiter' | 'kitchen' | 'consultant' | null; staffId: string | null; hasPin: boolean;
   outlet: { id: string; name: string; isDemo: boolean; setupComplete: boolean; features: Record<string, boolean>; timezone: string; clockOffsetMs: number } | null;
   outlets: { id: string; name: string; role: string }[]; mode: 'cloud' | 'onprem'; demo: boolean;

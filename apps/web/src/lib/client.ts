@@ -10,15 +10,21 @@ export const setTableSession = (t: string | null) => { tableSession = t; };
 
 export class HttpError extends Error { constructor(m: string, public status: number, public code: string) { super(m); } }
 
+/** Long enough for a slow phone, short enough that nobody stares at a stuck button. Photos, cameras and AI get longer. */
+const SLOW_JOBS = /camera|photo|label|scan|snapshot|ask|caption|describe|documents|portability|payroll|signup/;
+const limitFor = (path: string) => (SLOW_JOBS.test(path) ? 75_000 : 20_000);
 export async function api<T = unknown>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method, headers: { 'x-hiq': profile(), 'content-type': 'application/json', ...(tableSession ? { 'x-table-session': tableSession } : {}) },
-      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}), signal: AbortSignal.timeout(limitFor(path)),
     });
-  } catch { throw new HttpError('Cannot reach the restaurant system. Check your connection.', 0, 'network'); }
-  const data = await res.json().catch(() => ({}));
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'TimeoutError') throw new HttpError('This is taking too long. Check your connection, then try again.', 0, 'timeout');
+    throw new HttpError('Cannot reach the restaurant system. Check your connection.', 0, 'network');
+  }
+  const data = await res.json().catch((e) => { if (res.ok && e instanceof DOMException) throw new HttpError('This is taking too long. Check your connection, then try again.', 0, 'timeout'); return {}; });
   if (!res.ok) throw new HttpError(data.error ?? `Request failed (${res.status})`, res.status, data.code ?? '');
   return data as T;
 }
@@ -57,9 +63,9 @@ export function useEvents(types: string, fn: () => void) {
 /** Loads a GET endpoint and reloads it when any of the listed realtime events arrive. */
 export function useApi<T>(path: string | null, events = '') {
   const [state, setState] = useState<{ path: string | null; data?: T; error?: HttpError }>({ path: null });
-  const seq = useRef(0);
+  const seq = useRef(0), held = useRef(0);
   const load = useCallback(async () => {
-    if (!path) return;
+    if (!path || held.current) return;
     const n = ++seq.current;
     try { const data = await api<T>(path); if (n === seq.current) setState({ path, data }); }
     catch (e) { if (n === seq.current) setState((s) => ({ path, data: s.path === path ? s.data : undefined, error: e as HttpError })); }
@@ -67,7 +73,43 @@ export function useApi<T>(path: string | null, events = '') {
   useEffect(() => { void load(); }, [load]);
   useEvents(events, load);
   const fresh = state.path === path;
-  return { data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, loading: !!path && !(fresh && (state.data || state.error)), reload: load };
+  /**
+   * Shows a change before the server answers, then loads the truth once `sent` has finished, whether it worked or not.
+   * Until then other reloads wait, so an older answer cannot flash up over the guess.
+   */
+  const guess = useCallback((f: (d: T) => T, sent: Promise<unknown>) => {
+    held.current++; seq.current++;
+    setState((s) => (s.data ? { ...s, data: f(s.data) } : s));
+    const done = () => { if (!--held.current) void load(); };
+    sent.then(done, done);
+  }, [load]);
+  return { guess, data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, loading: !!path && !(fresh && (state.data || state.error)), reload: load };
+}
+async function fetchPages<T>(path: string, key: string, count: number) {
+  const page = (after = '') => api<Record<string, unknown>>(`${path}${after ? `${path.includes('?') ? '&' : '?'}after=${after}` : ''}`);
+  let r = await page();
+  const rows = [...(r[key] as T[])];
+  for (let i = 1; i < count && r.next; i++) { r = await page(r.next as string); rows.push(...(r[key] as T[])); }
+  return { rows, next: r.next as string | null };
+}
+/** A list that grows a page at a time. New events reload what is on screen, so nothing already shown disappears. */
+export function usePages<T extends { id: string }>(path: string, key: string, events = '') {
+  const [state, setState] = useState<{ path: string; rows: T[]; next: string | null }>();
+  const [error, setError] = useState<Error>();
+  const [busy, setBusy] = useState(false);
+  const pages = useRef(1), seq = useRef(0);
+  const load = useCallback((count: number) => {
+    const n = ++seq.current;
+    fetchPages<T>(path, key, count).then(
+      (r) => { if (n === seq.current) { pages.current = count; setState({ path, ...r }); setError(undefined); setBusy(false); } },
+      (e: Error) => { if (n === seq.current) { setError(e); setBusy(false); } },
+    );
+  }, [path, key]);
+  useEffect(() => load(1), [load]);
+  const reload = useCallback(() => load(pages.current), [load]);
+  useEvents(events, reload);
+  const data = state?.path === path ? state : undefined;
+  return { data, error, reload, busy, more: () => { setBusy(true); load(pages.current + 1); } };
 }
 /** Ticks so timers on screen stay current. */
 export function useNow(ms = 1000): number {

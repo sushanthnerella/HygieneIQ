@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Button, Input, formData, useAction } from '@/components/ui';
-import { api } from '@/lib/client';
+import { api, useApi } from '@/lib/client';
 import { LANGS, useI18n } from '@/lib/i18n';
 import { homeFor } from '@/lib/me';
 
@@ -14,6 +14,7 @@ export default function Login() {
   const [phone, setPhone] = useState('');
   const [hint, setHint] = useState('');
   const [texted, setTexted] = useState(true);
+  const opt = useApi<{ signup: boolean }>('/auth/options');
   const go = (r?: { role: string | null }) => { if (r) location.href = homeFor(r.role); };
   return (
     <main className="grid min-h-dvh place-items-center p-4">
@@ -45,10 +46,12 @@ export default function Login() {
               <Input label={t('Email')} name="email" type="email" autoComplete="email" required autoFocus />
               <Input label={t('Password')} name="password" type="password" autoComplete="current-password" required />
               <Button type="submit" busy={busy} className="w-full">{t('Sign in')}</Button>
+              <p className="text-center"><Link className="inline-flex min-h-11 items-center font-semibold text-leaf underline" href="/recover">{t('Forgot your password?')}</Link></p>
               <Button tone="ghost" className="w-full" onClick={() => setMode('phone')}>{t('Use mobile number')}</Button>
             </form>
           )}
         </div>
+        {opt.data?.signup && <p className="mt-4 text-center">{t('New here?')} <Link className="inline-flex min-h-11 items-center font-semibold text-leaf underline" href="/signup">{t('Add your restaurant')}</Link></p>}
         <div className="mt-4 flex justify-center gap-1">
           {LANGS.map((l) => <button key={l.key} type="button" aria-pressed={lang === l.key} onClick={() => setLang(l.key)} className={`min-h-11 rounded-lg px-3 ${lang === l.key ? 'font-bold text-leaf-dark' : 'text-muted'}`}>{l.label}</button>)}
         </div>
