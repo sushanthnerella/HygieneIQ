@@ -273,3 +273,28 @@ Required agent ADRs during the build:
 - **Decision:** One EC2 server. Caddy provides https and is the only open door. `TRUST_PROXY` says how many proxies are ours, so the caller's address cannot be forged.
 - **Rationale & Trade-offs:** Simple to run and restore. If the server stops, the service stops until it restarts. Growing beyond one server needs Postgres and a shared event bus (ADR-102).
 - **Verification:** `scripts/smoke-cloud.sh`, also run in CI.
+
+### ADR-119: Several servers are an option, not the default
+- **Timestamp / Milestone:** 2026-12-25 11:30 IST · after M11. Replaces the one-instance limit in ADR-102.
+- **Context:** Live updates, rate limits, locks and camera memory lived inside one process.
+- **Decision:** `src/server/kv.ts` holds all of it: in memory by default, in Redis when `REDIS_URL` is set. Background jobs run under a lock, so one server does them and another takes over within 15 seconds. `--servers N` adds Postgres, Redis and Caddy load balancing. On Postgres each transaction takes a lock for its restaurant, because the code relies on SQLite running one at a time.
+- **Rationale & Trade-offs:** One restaurant should not pay for three databases. If Redis is down, rate limits stop counting and the restaurant keeps working. Backups of the SQLite kind do not apply; `scripts/cloud.sh backup` uses `pg_dump` there.
+- **Verification:** `scripts/smoke-scale.mjs`: 12 tables order at once with every tap sent three times, invoice numbers without gaps, one server killed with no failed request.
+
+### ADR-120: Owners sign up with email and a recovery code
+- **Timestamp / Milestone:** 2026-12-25 11:40 IST
+- **Context:** Nobody could join without us, because there is no SMS provider.
+- **Decision:** Email, password and a recovery code shown once. The mobile number is saved for the restaurant only, never on the login.
+- **Rationale & Trade-offs:** The email is not checked, because there is no mail service either. The number was not proved: tied to a login, a stranger could register someone else's number and get into the next restaurant that adds that person as staff. `SIGNUP=closed` turns sign-up off.
+- **Verification:** `TC-PORT-03`.
+
+### ADR-121: Cameras reach a hosted server through a program in the restaurant
+- **Timestamp / Milestone:** 2026-12-25 11:50 IST
+- **Options Considered:** Opening router ports (unsafe and beyond most owners); a VPN; a relay for video; running the existing detection on the restaurant's PC.
+- **Decision:** The last one. The program asks the server for work every 2 seconds, so nothing has to reach in. It searches only the PC's own network and never tries passwords. Owners pick a brand and the app builds the RTSP link.
+- **Rationale & Trade-offs:** Video stays in the restaurant and uses almost no internet, but a PC must stay on. The links per brand come from the makers' usual formats and were not tried on real recorders.
+- **Verification:** `TC-CAM-07`; a browser test downloads and runs the program.
+
+### ADR-122: What we chose not to copy from the 32-item list
+- **Timestamp / Milestone:** 2026-12-25 12:00 IST
+- **Decision:** Scripts and styles use Brotli from the proxy; data answers use the framework's gzip, because Next.js does not let a route send Brotli. Dish search is not debounced, because it never calls the server; it uses React's deferred value. The menu is the only cached data: money is always read fresh.

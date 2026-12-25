@@ -9,12 +9,12 @@ interface TableRow { id: string; number: number; seats: number; areaId: string; 
 interface TablesData { areas: { id: string; name: string }[]; tables: TableRow[] }
 
 /** First-run wizard: details, then rooms and tables. Three short steps, nothing optional is required. */
-function Wizard({ done }: { done(): void }) {
+function Wizard({ done, phone }: { done(): void; phone: string }) {
   const t = useT();
   const me = useMe();
   const { busy, run } = useAction();
   const [step, setStep] = useState(0);
-  const [d, setD] = useState<Record<string, string>>({ name: me.outlet?.name ?? '' });
+  const [d, setD] = useState<Record<string, string>>({ name: me.outlet?.name ?? '', phone });
   const [areas, setAreas] = useState([{ name: 'Main Hall', tables: 8, seats: 4 }]);
   const upd = (i: number, k: string, v: string | number) => setAreas(areas.map((a, j) => (j === i ? { ...a, [k]: v } : a)));
   return (
@@ -98,6 +98,7 @@ export default function SetupPage() {
   const t = useT();
   const me = useMe();
   const reload = useReloadMe();
+  const saved = useApi<{ phone: string }>(me.outlet?.setupComplete ? null : '/outlet/settings');
   if (me.outlet?.setupComplete) return <Tables />;
-  return <><PageHead title={t('Set up your restaurant')} sub={t('Three short steps. You can change everything later.')} /><Wizard done={reload} /></>;
+  return <><PageHead title={t('Set up your restaurant')} sub={t('Three short steps. You can change everything later.')} /><Load q={saved}>{(d) => <Wizard done={reload} phone={d.phone} />}</Load></>;
 }

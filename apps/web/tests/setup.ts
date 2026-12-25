@@ -13,3 +13,5 @@ process.env.AI_PROVIDER = 'fallback';
 process.env.DEPLOYMENT_MODE = 'cloud';
 process.env.PUBLIC_URL = 'http://localhost:3000';
 process.env.VISION_SHARED_SECRET = 'vision-test-secret';
+// REDIS_URL runs the same tests with shared state, as on several servers. Each file starts clean, or their logins would share one limit.
+if (process.env.REDIS_URL) { const { default: Redis } = await import('ioredis'); const r = new Redis(process.env.REDIS_URL); await r.flushall(); r.disconnect(); }

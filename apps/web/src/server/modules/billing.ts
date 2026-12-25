@@ -265,7 +265,7 @@ async function closeBill(c: Ctx, b: FullBill) {
   c.emit({ type: 'bill', sessionId: b.sessionId });
 }
 staff('POST /bills/:id/pay', FLOOR, { body: z.object({ method: z.enum(['cash', 'card', 'upi']) }) }, async ({ ctx, params, body }) => {
-  const p = await ctx.tx(async (c) => {
+  await ctx.tx(async (c) => {
     const b = must(await loadBill(c, params.id), 'Bill not found');
     if (b.status !== 'ISSUED') throw conflict(b.status === 'PAID' ? 'This bill is already paid' : 'This bill is no longer active');
     const due = b.totalPaise - paidOf(b);
@@ -274,9 +274,9 @@ staff('POST /bills/:id/pay', FLOOR, { body: z.object({ method: z.enum(['cash', '
     await c.db.payment.updateMany({ where: { billId: b.id, status: 'PENDING', id: { not: shown?.id } }, data: { status: 'CANCELLED' } });
     const x = shown ?? await c.db.payment.create({ data: { outletId: c.outletId, billId: b.id, method: body.method, amountPaise: due, token: randomToken(), provider: 'manual', createdAt: c.now() } });
     await c.audit('bill.payment', 'Bill', b.id, undefined, { method: body.method, amountPaise: x.amountPaise, invoiceNo: b.invoiceNo });
-    return x;
+    // In the same transaction as the check above. Done separately, a double tap fitted in between and the bill was paid twice.
+    await settlePayment(c, x.id);
   });
-  await settlePayment(ctx, p.id);
 });
 staff('POST /bills/:id/split', FLOOR, { body: z.discriminatedUnion('mode', [z.object({ mode: z.literal('equal'), ways: z.number().int().min(2).max(20) }), z.object({ mode: z.literal('items'), groups: z.array(z.array(z.string()).min(1)).min(2).max(20) })]) }, async ({ ctx, params, body }) => {
   const ps = await ctx.tx(async (c) => {

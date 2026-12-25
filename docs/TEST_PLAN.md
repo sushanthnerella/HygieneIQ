@@ -120,6 +120,7 @@ Companion to [PRD v2.0](../PRD_v2.0.md) · Referenced by [prompts/BUILD_PROMPT.m
 | `TC-CAM-04` | Staff manual override & accuracy logging | Camera marks Table 4 `needs_cleaning`; waiter taps "Mark Clean". | Table immediately flips to `vacant_clean`; override event logged for precision tracking. |
 | `TC-CAM-05` | Camera usefulness health checks | Feed 1) all-black frame, 2) heavily blurred frame, 3) shifted/occluded frame vs reference. | Creates `CameraHealth` incident (`too_dark`, `blurred`, `blocked_or_moved`) — separate from hygiene events. |
 | `TC-CAM-06` | Face blurring & event review workflow | Trigger kitchen/pest candidate event with person visible in frame. | Saved evidence image has face region blurred before storage; event enters inbox as *Needs Review*; confirming creates compliance `Task`. |
+| `TC-CAM-07` | Camera link | Download the program, run it, find and add a camera behind a router. | Camera works; one restaurant's PC cannot see or speak for another's cameras; downloading again stops the old copy. |
 
 ### 2.12 AI Predictions, Marketing & Portability (`AI`, `MKT`, `PORT`) — *Milestones M7, M9*
 
@@ -130,6 +131,7 @@ Companion to [PRD v2.0](../PRD_v2.0.md) · Referenced by [prompts/BUILD_PROMPT.m
 | `TC-MKT-01` | Instagram post generator + coupon redemption | Generate post for "Weekend Biryani Offer" with coupon `BIRYANI15`; publish via mock Instagram adapter; redeem coupon on bill. | Localized caption + hashtags created, visible in Mock Published Feed; `BIRYANI15` applies discount at billing and increments campaign attribution. |
 | `TC-PORT-01` | Self-serve onboarding with optional demo seed | Sign up a new restaurant tenant and select "Start with sample menu & tables". | Isolated tenant workspace provisions immediately with functional tables, QR links, and sample menu; zero cross-tenant bleed. |
 | `TC-PORT-02` | Hosted SaaS → Local PC export/import | Export tenant bundle from `cloud` mode and import into fresh `onprem` instance. | Menu, tables, QR tokens, staff, inventory, compliance docs, and historical orders restore identically. |
+| `TC-PORT-03` | Owner starts alone on a real server | Sign up with email, no demo, no SMS. Finish setup, take an order, lose the password. | Works without our help; recovery code works once; someone else's phone number cannot be captured. |
 
 ### 2.13 On-Prem Offline Resilience (`ONPREM`) — *Milestone M10*
 

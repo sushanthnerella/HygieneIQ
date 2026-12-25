@@ -37,6 +37,18 @@ jobs:
       - run: sudo bash scripts/smoke-cloud.sh
       - if: failure()
         run: sudo docker compose logs --tail 100
+  # Several app servers with Postgres and Redis: a full house ordering at once, then one server is killed.
+  scale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo bash scripts/install-cloud.sh localhost --servers 3
+      - run: sudo env "PATH=$PATH" node scripts/smoke-scale.mjs
+      - run: B=$(sudo bash scripts/cloud.sh backup | tail -1) && sudo bash scripts/cloud.sh restore "$B" && curl -fsSk https://localhost/api/health
+      - if: failure()
+        run: sudo docker compose logs --tail 100
   vision:
     runs-on: ubuntu-latest
     steps:

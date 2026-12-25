@@ -2,7 +2,7 @@
 export interface Topic { id: string; title: string; intro: string; picture?: { file: string; alt: string }; steps?: string[]; parts?: { title: string; steps?: string[]; text?: string; table?: { head: string[]; rows: string[][] } }[]; notes?: string[] }
 export const GUIDE: { group: string; topics: Topic[] }[] = [
   { group: 'Start here', topics: [
-    { id: 'start', title: 'Create your restaurant', intro: 'You can do this alone, in about 5 minutes. You need a phone or computer with internet.', picture: { file: 'signup', alt: 'The sign-up form' }, steps: [
+    { id: 'start', title: 'Create your restaurant', intro: 'You can do this alone, in about 5 minutes. You need a phone or computer with internet.', picture: { file: 'checklist', alt: 'The Today page with the list of steps left to do' }, steps: [
       'Open the HygieneIQ address and press **Add your restaurant**.',
       'Fill in the restaurant name, your name, mobile number, email and a password of at least 10 characters.',
       'To look around first, tick **Start with sample menu & tables**. You can change or remove the samples later.',

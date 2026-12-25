@@ -47,3 +47,5 @@ bash scripts/tc-coverage.sh    # which test covers which test-plan case
 ```
 
 > HygieneIQ helps restaurants stay organised and inspection-ready. It is not a food-safety certification or legal, tax or payroll advice.
+
+User guide for restaurant owners: [docs/USER_GUIDE.md](docs/USER_GUIDE.md), also in the app at `/guide`.

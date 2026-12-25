@@ -66,15 +66,16 @@ Every earlier test ran in demo mode, so none of these had been seen.
 
 ## Still open
 
-You did not ask for these five, and none of them loses money. 14 to 22 have six cases marked `[STILL OPEN]` in the tests; 24 was measured in a browser.
+*25 December, later:* 14 (a second outlet) is built. A new fault was found and fixed: **two quick taps on Cash recorded the payment twice** (BILL-04), on every kind of install.
+
+You did not ask for these four, and none of them loses money. 15 to 22 have five cases marked `[STILL OPEN]` in the tests; 24 was measured in a browser.
 
 | # | PRD | What goes wrong |
 |---|---|---|
-| 14 | PLT-01 | There is no way to add a second outlet to an organisation. Signing up again is refused |
 | 15 | MSG-03 | Every message goes out in English. The Hindi and Telugu wording exists but is never chosen |
 | 17 | CMP-03 | Closing checks can be ticked off at 8:30 AM as "on time". A missed checklist reminds nobody (PRD v1.0 FR-143, carried over) |
 | 22 | AI-05 | "Did ratings drop for any orders last week?" is refused as an attack. Without Ollama, "How much did we make yesterday?" is not understood |
-| 24 | QR-09, §14 | The first menu load is 226 KB and takes 4.2 s on regular 3G (750 kbps), 6.8 s on slow 3G |
+| 24 | QR-09, §14 | The first menu load takes 3.3 s on regular 3G (it was 4.2 s; the target is 2.5 s). The page's shape shows after 1 s |
 
 **Small things:** the guest count on the dashboard is always 2 per QR table, because nobody is asked; camera checkboxes are only 20 px; one Insights colour has low contrast.
 

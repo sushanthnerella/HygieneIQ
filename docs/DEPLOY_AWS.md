@@ -46,7 +46,11 @@ cd HygieneIQ && sudo bash scripts/install-cloud.sh app.yourname.in
 
 If this code is not in `main` yet, add `-b branch-name` to the first command. The installer checks the DNS record, makes the secret keys, builds, gets the certificate and starts. It is safe to run again.
 
-## 4. Add the first restaurant
+## 4. Restaurants join by themselves
+
+Owners open `https://app.yourname.in/signup`, or you send them the guide: `https://app.yourname.in/guide`. They need no help from you.
+
+To decide yourself who joins, add `--invite-only` to the install command. Then add each restaurant like this:
 
 ```bash
 sudo bash scripts/cloud.sh add-restaurant "Restaurant name" "Owner's name" 98xxxxxxxx
@@ -58,6 +62,12 @@ It prints a login code that works for 10 minutes. The owner opens `https://app.y
 2. enters GSTIN, FSSAI number and **UPI ID**
 
 Staff get their codes from the owner: **Staff**, then **Login code** next to the name.
+
+Open `https://app.yourname.in/platform` to see every restaurant and how fast the server is. First give yourself access:
+
+```bash
+sudo bash scripts/cloud.sh platform-admin 98xxxxxxxx "Your name"
+```
 
 ## 5. Protect the data
 
@@ -72,6 +82,7 @@ Run these inside the `HygieneIQ` folder.
 | Task | Command |
 |---|---|
 | Is it healthy? | `sudo bash scripts/cloud.sh status` |
+| New password for an owner who lost the password and the recovery code. **Check who you are talking to first** | `sudo bash scripts/cloud.sh reset-password owner@example.com` |
 | New login code for a locked-out owner | `sudo bash scripts/cloud.sh login-code 98xxxxxxxx` |
 | Back up now | `sudo bash scripts/cloud.sh backup` |
 | Restore | `sudo bash scripts/cloud.sh restore data/backups/hygieneiq-....tar.gz` |
@@ -95,11 +106,12 @@ sudo bash scripts/install-cloud.sh demo.yourname.in --demo
 | UPI | Guests pay the restaurant's own UPI ID by QR code. The waiter checks the money arrived and taps **UPI money received** |
 | Razorpay | Closes bills by itself. Add its keys to `.env` ([OPERATIONS.md](OPERATIONS.md)), then run the installer again |
 | WhatsApp | Guests are not offered it. Reminders and alerts show inside the app. Messages are listed as **Not sent** |
-| SMS | None is built in, so public sign-up is closed and you add each restaurant yourself (step 4) |
-| Cameras | Off. `--cameras` turns the service on, but a camera needs a public address the server can reach. For cameras on the restaurant's own network, use the local PC version |
+| SMS | None is built in. Owners sign up with email and password, and staff get their codes from the manager |
+| Cameras | Work through the **camera link**, which the owner downloads from the Cameras page and runs on a PC in the restaurant. Nothing to turn on here. `--cameras` is only for cameras with a public address |
 | Local AI | Off, and built-in rules are used. `--ai` turns it on; then run `sudo docker compose exec ollama ollama pull gemma3:4b` |
 
 ## Limits
 
-- One server, one app container. It has been tested with 100 guests and 10 staff connected at once. Do not put two copies behind a load balancer (ADR-102).
+- The normal install is one app server with SQLite. It has been tested with 100 guests and 10 staff connected at once, which is plenty to start with.
+- For many restaurants, install on a **new** machine with `--servers 3` (`t3.large`, 8 GB). It runs three app servers with Postgres, Redis and load balancing; if one app server dies the others carry on. They share one machine, so this does not protect against losing the machine itself. Data does not move over by itself: export each restaurant (**Move to a local PC** page) and import it.
 - Behind an AWS load balancer or CloudFront, set `SKIP_DNS_CHECK=1` when installing, and set `TRUST_PROXY` in `docker-compose.yml` to the number of proxies in front. A wrong number breaks the login limits.

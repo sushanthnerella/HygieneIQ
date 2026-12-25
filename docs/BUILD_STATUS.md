@@ -4,13 +4,14 @@
 
 | Suite | Passing | Command |
 |---|---|---|
-| Unit and API (web) | 201 of 201 | `bash scripts/check.sh` |
-| Vision (Python) | 27 of 27 | `bash scripts/test-vision.sh` |
-| Cases from the PRD | 92 of 98, 6 known open | `bash scripts/prd-check.sh` |
-| Browser (Playwright) | 22 of 22 | `bash scripts/e2e.sh` |
+| Unit and API (web) | 230 of 230 | `bash scripts/check.sh` |
+| Vision and camera link (Python) | 32 of 32 | `bash scripts/test-vision.sh` |
+| Cases from the PRD | 93 of 98, 5 known open | `bash scripts/prd-check.sh` |
+| Browser (Playwright) | 27 of 27 | `bash scripts/e2e.sh` |
 | Browser with no internet | 1 of 1 | `sudo bash scripts/offline-check.sh` |
-| Hosted server, from outside | 18 of 18 | `sudo bash scripts/smoke-cloud.sh` |
-| Test-plan cases (`TC-*`) with an automated test | 52 of 52 | `bash scripts/tc-coverage.sh` |
+| Hosted server, from outside | 20 checks | `sudo bash scripts/smoke-cloud.sh` |
+| Several servers under load | 9 of 9 | `sudo node scripts/smoke-scale.mjs` |
+| Test-plan cases (`TC-*`) with an automated test | 54 of 54 | `bash scripts/tc-coverage.sh` |
 
 Lint, type check and production build also pass.
 
@@ -49,7 +50,7 @@ Then open <http://localhost:3000/demo> and follow [DEMO_SCRIPT.md](DEMO_SCRIPT.m
 
 ## Needed before real customers use it
 
-1. **An SMS provider, if you want public sign-up.** Until then you add each restaurant with one command, and managers show staff their login codes.
+1. **Try the camera link on a Windows PC with a real CCTV recorder.** It was tested on Linux with a test stream only.
 2. A CA to confirm GST and payroll rules, and a food-safety consultant to confirm checklists and intervals.
 3. A native reader to check the Hindi and Telugu, which I wrote. The owner's back-office pages are in English with translated menus.
 4. The checks listed in [OPERATIONS.md](OPERATIONS.md).
@@ -59,8 +60,7 @@ Then open <http://localhost:3000/demo> and follow [DEMO_SCRIPT.md](DEMO_SCRIPT.m
 - Items the PRD marks **P2 (later)**: automatic sold-out from stock (INV-07), suppliers and purchase orders (INV-08), tips records (STF-07; advances are built), handwash visits (CAM-16), anomaly alerts (AI-07), boosted ads (MKT-03), multi-outlet comparison (DASH-06). Campaign results (MKT-06) are built for coupons only.
 - Optional encrypted cloud backup for a local PC (PRD §11).
 - Background phone notifications when the waiter page is closed (ADR-106).
-- The hosted version must run as one web instance for now (ADR-102).
 
 ## Decisions
 
-All in [DECISIONS.md](DECISIONS.md): ADR-101 AI models, 102 stack, 103 cameras, 104 tenant isolation, 105 sign-in, 106 order routing, 107 pictures and fonts, 108 bills, 109 feedback labels, 110 food safety, 111 stock, 112 payroll, 113 forecast and chat, 114 marketing, 115 moving a restaurant, 116 local PC, 117 translations, 118 privacy.
+All in [DECISIONS.md](DECISIONS.md): ADR-101 AI models, 102 stack, 103 cameras, 104 tenant isolation, 105 sign-in, 106 order routing, 107 pictures and fonts, 108 bills, 109 feedback labels, 110 food safety, 111 stock, 112 payroll, 113 forecast and chat, 114 marketing, 115 moving a restaurant, 116 local PC, 117 translations, 118 privacy, 119 several servers, 120 sign-up, 121 camera link, 122 speed choices.

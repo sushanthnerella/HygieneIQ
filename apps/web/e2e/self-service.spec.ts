@@ -20,7 +20,7 @@ test('an owner signs up with email, keeps the recovery code and finishes setup',
   await page.getByRole('button', { name: 'Create restaurant' }).click();
   code = (await page.getByTestId('recovery-code').textContent())!; const go = page.getByRole('button', { name: 'Open my restaurant' });
   await expect(go).toBeDisabled(); await page.getByLabel('I have saved my recovery code').check(); await go.click();
-  await page.getByLabel('Address').fill('4 Temple Street'); await page.getByLabel('Phone', { exact: true }).fill('9876501234'); await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByLabel('Address').fill('4 Temple Street'); await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('+919876501234'); await page.getByRole('button', { name: 'Next' }).click();
   await page.getByLabel('UPI ID for payments').fill('annapurna@okicici'); await page.getByRole('button', { name: 'Next' }).click();
   await page.getByLabel('Tables').fill('4'); await page.getByRole('button', { name: 'Create tables and QR codes' }).click();
   await expect(page.getByRole('button', { name: /^Table 4/ })).toBeVisible();

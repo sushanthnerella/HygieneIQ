@@ -19,7 +19,9 @@ is "asking for a code says none was texted" "$(c -d '{"phone":"9876543210"}' $U/
 is "the owner signs in with it" "$(c -c "$J" -d "{\"phone\":\"9876543210\",\"code\":\"$CODE\"}" $U/api/auth/otp/verify)" '"role":"owner"'
 is "the login cookie is https-only" "$(cat "$J")" $'TRUE\t'
 is "and opens their restaurant" "$(c -b "$J" $U/api/me)" "Smoke Kitchen"
-is "public sign-up is closed" "$(code -d '{"restaurantName":"X","ownerName":"Y","phone":"9876500000"}' $U/api/auth/signup)" 403
+is "sign-up needs an email and password" "$(code -d '{"restaurantName":"X","ownerName":"Y","phone":"9876500000"}' $U/api/auth/signup)" 400
+is "scripts are sent in Brotli" "$(curl -ksI -H 'accept-encoding: br' "$U$(curl -ks $U/login | grep -oE '/_next/static/[^"]+\.js' | head -1)" | tr -d '\r')" "content-encoding: br"
+is "the guide is open to everyone" "$(curl -ks $U/guide)" "Connect your CCTV cameras"
 is "demo doors are shut" "$(code -d '{"as":"owner"}' $U/api/demo/enter)" 403
 is "live updates pass through the proxy" "$(curl -ksN -m 3 -b "$J" "$U/api/stream?p=main")" "event: ready"
 codes=$(for i in $(seq 34); do code -H "x-forwarded-for: 10.1.1.$i" -H "x-hiq-peer: 10.1.2.$i" -d "{\"email\":\"a$i@x.in\",\"password\":\"x\"}" $U/api/auth/login; echo -n ' '; done)

@@ -40,6 +40,13 @@ describe('BILL-04 UPI without a payment gateway', () => {
     expect((await d.post('/c/bill/pay')).status).toBe(409); expect((await d.get('/c/bill')).body.canPayOnline).toBe(false);
   });
 });
+describe('BILL-04 pressing twice', () => {
+  it('two taps on Cash, or two waiters at once, record one payment', async () => {
+    const { id } = await billed(5), codes = (await Promise.all([w, w, t.owner].map((c) => c.post(`/bills/${id}/pay`, { method: 'cash' })))).map((r) => r.status);
+    expect(await prisma.payment.count({ where: { billId: id, status: 'SUCCESS' } })).toBe(1); expect(codes.sort()).toEqual([200, 409, 409]);
+    expect(await prisma.alert.count({ where: { outletId: t.outletId, kind: 'payment_problem' } })).toBe(0);
+  });
+});
 describe('MSG-01 WhatsApp not connected', () => {
   it('guests are not promised a bill on WhatsApp, and nothing is recorded as sent', async () => {
     const { d, id } = await billed(4); await d.post('/c/customer', { phone: '9812345678' }); live();

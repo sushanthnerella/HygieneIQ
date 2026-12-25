@@ -28,9 +28,23 @@ It creates the settings and keys, builds the app, starts it as a service, and as
 
 Follow **[DEPLOY_AWS.md](DEPLOY_AWS.md)**. It works on any Ubuntu 24.04 server.
 
-- Run **one** web container. Live updates and jobs are held in that process (ADR-102).
-- SQLite is used by default. For Postgres run `DATABASE_URL=postgresql://... bash scripts/postgres-schema.sh`, then build and start with the same address. The installer and nightly backup are for SQLite only.
+- Run one web container, or several with `--servers N`, which adds Postgres and Redis (ADR-119). Never start a second copy on the SQLite install.
+- SQLite is used by default. For Postgres use `--servers N`. Backup and restore work the same way with `scripts/cloud.sh`.
 - **Never turn on `DEMO_MODE` where real restaurants are.** It opens every account with one code and makes payments pretend.
+
+## Finding problems
+
+| Question | Where |
+|---|---|
+| Is it slow, and where? | `/platform`, **Speed**: half and 95% of requests for each route, last hour |
+| What failed? | `sudo bash scripts/cloud.sh logs`. Each line is JSON with `route`, `ms`, `requestId` and the error. Phone numbers and table links are never written |
+| Every request, not only slow and failed ones? | `LOG_REQUESTS=1` in `.env`, then run the installer again |
+| Which database step is slow? | Install with `--tracing`, then `ssh -L 16686:localhost:16686 your-server` and open <http://localhost:16686> |
+| Is an outside service down? | `/platform` shows it. After 5 failures in a row calls to it pause for 30 seconds, so guests do not wait |
+
+## The camera link
+
+The owner downloads it from **Cameras** (steps in [USER_GUIDE.md](USER_GUIDE.md#connect-your-cctv-cameras)). It holds a key for that restaurant only. Downloading again stops the old copy. It has been tested on Linux against an RTSP stream; **try it on a Windows PC with a real recorder before you promise it to a customer.**
 
 ## Connecting live services
 
@@ -42,7 +56,7 @@ In the demo these are simulated and marked "Simulated". On a real server nothing
 | UPI to your own ID | UPI ID in Settings | Works without a gateway. Staff confirm each payment |
 | UPI (Razorpay payment links) | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`; webhook `/api/webhooks/razorpay`, event `payment_link.paid` | Built, tested against a stand-in server only |
 | Instagram | `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID` | Built, not yet run against Meta |
-| SMS and phone calls | none yet | Not built. The provider is an open decision (PRD §20). Until then staff sign in with a code from their manager, and you add new restaurants with `scripts/cloud.sh` |
+| SMS and phone calls | none yet | Not built. The provider is an open decision (PRD §20). Until then owners use email and password, and staff a code from their manager |
 
 ## Before real customers use it
 
