@@ -39,4 +39,4 @@ dialog[open] { animation: arrive 160ms ease-out; }
 @keyframes bell { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(-12deg); } 20%, 40% { transform: rotate(12deg); } }
 .bell { animation: bell 1.1s infinite; transform-origin: 50% 10%; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
-@media print { .no-print { display: none !important; } body { background: #fff; } }
+@media print { .no-print { display: none !important; } body { background: #fff; } h1, h2, h3, h4 { break-after: avoid; } img, tr, li { break-inside: avoid; } }

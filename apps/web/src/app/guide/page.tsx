@@ -14,14 +14,14 @@ const Steps = ({ list }: { list: string[] }) => <ol className="mt-3 list-decimal
 function Section({ x }: { x: Topic }) {
   const size = x.picture && sizes[x.picture.file];
   return (
-    <article id={x.id} className="scroll-mt-20 border-t border-line py-8 print:break-inside-avoid-page">
+    <article id={x.id} className="scroll-mt-20 border-t border-line py-8">
       <h3 className="text-2xl font-bold">{x.title}</h3>
       {x.intro && <p className="mt-2 text-lg text-muted">{x.intro}</p>}
       {x.steps && <Steps list={x.steps} />}
       {x.picture && size && <img src={`/guide/${x.picture.file}.webp`} alt={x.picture.alt} width={size[0]} height={size[1]} loading="lazy" style={{ maxWidth: size[0] }} className="mt-5 h-auto w-full rounded-xl border border-line" />}
       {x.parts?.map((p) => <div key={p.title} className="mt-6">{p.title && <h4 className="text-lg font-semibold">{p.title}</h4>}{p.text && <p className="mt-2">{rich(p.text)}</p>}{p.steps && <Steps list={p.steps} />}
         {p.table && <div className="mt-3 overflow-x-auto"><table className="w-full text-left"><thead><tr className="border-b border-line text-sm text-muted">{p.table.head.map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead><tbody className="divide-y divide-line">{p.table.rows.map((r) => <tr key={r[0]} className="align-top">{r.map((c, i) => <td key={c} className={i ? 'py-2.5' : 'w-2/5 py-2.5 pr-4 font-medium'}>{c}</td>)}</tr>)}</tbody></table></div>}</div>)}
-      {x.notes && <ul className="mt-5 space-y-2 rounded-lg bg-mint p-4">{x.notes.map((n) => <li key={n}>{rich(n)}</li>)}</ul>}
+      {x.notes && <ul className="mt-5 break-inside-avoid space-y-2 rounded-lg bg-mint p-4">{x.notes.map((n) => <li key={n}>{rich(n)}</li>)}</ul>}
     </article>
   );
 }
