@@ -47,7 +47,8 @@ test('the checklist shows what is left, and a dish appears on a guest’s phone'
 });
 test('the guide opens without signing in, and every link in it goes somewhere', async ({ browser }) => {
   const p = await (await browser.newContext({ viewport: phoneSize })).newPage(); await p.goto('/guide#cctv'); await expect(p.getByRole('heading', { name: 'Connect your CCTV cameras' })).toBeInViewport();
-  const broken = await p.evaluate(() => [...document.querySelectorAll('a[href^="#"]')].filter((a) => !document.getElementById(a.getAttribute('href')!.slice(1))).length + [...document.images].filter((i) => !i.width).length); expect(broken).toBe(0);
+  const broken = await p.evaluate(() => [...document.querySelectorAll('a[href^="#"]')].filter((a) => !document.getElementById(a.getAttribute('href')!.slice(1))).length + [...document.images].filter((i) => i.width < 200 || i.height < 100).length); expect(broken, 'links that go nowhere, or pictures with no space kept for them').toBe(0);
+  for (const src of await p.evaluate(() => [...document.images].map((i) => i.src))) expect((await p.request.get(src)).status(), src).toBe(200);
   expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0); await p.context().close();
 });
 test('the downloaded camera link connects a camera on the restaurant’s network', async () => {
@@ -73,7 +74,7 @@ test('the downloaded camera link connects a camera on the restaurant’s network
   } finally { pc?.kill(); cam.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('a forgotten password is fixed with the recovery code, and a second restaurant can be added', async ({ browser }) => {
-  const p = await (await browser.newContext()).newPage(); await p.goto('/login'); await p.getByRole('button', { name: 'Use email and password' }).click(); await p.getByRole('link', { name: 'Forgot your password?' }).click();
+  const p = await (await browser.newContext()).newPage(); await p.goto('/login'); await p.getByRole('button', { name: 'Use email and password' }).click(); await p.getByRole('link', { name: 'Forgot your password?' }).click(); await expect(p.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
   await p.getByLabel('Email').fill('lata@example.in'); await p.getByLabel('Recovery code').fill(code); await p.getByLabel('New password').fill('a brand new password'); await p.getByRole('button', { name: 'Save and sign in' }).click();
   expect(await p.getByTestId('recovery-code').textContent()).not.toBe(code); await p.getByLabel('I have saved my recovery code').check(); await p.getByRole('button', { name: 'Open my restaurant' }).click();
   await expect(p.getByRole('heading', { name: 'Get your restaurant ready' })).toBeVisible();
